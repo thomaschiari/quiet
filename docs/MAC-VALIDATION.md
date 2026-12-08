@@ -21,3 +21,15 @@ Record a reachable baseline before testing a candidate. Repeat during enforcemen
 ## Before any privileged change
 
 Obtain explicit authorization on a disposable Mac with console admin access. Inventory existing configuration, ownership and hashes. Prepare an independently executable, reviewed recovery tool for the specific backend and test it against fixtures first. Require authentication and confirmation. Stop only Quiet's service, remove only its uniquely identified entries and anchor, preserve foreign edits, validate configuration and compare against inventory. Never flush global PF state or blindly restore an old hosts file. Verify control and target reachability and record recovery locally. If ownership is ambiguous, stop and inspect the diff. This is a design checklist. A verified backend-specific recovery procedure remains a prerequisite for installation.
+
+## Apple Silicon release matrix
+
+Run `make verify-macos` on each OS. Record the exact build and chip. Verify Little Arc manually using the scenarios above on each supported major version. Repeat on new macOS releases before claiming compatibility. A deployment target alone cannot prove runtime behavior.
+
+| Native arm64 OS | Build and socket smoke | Browser and recovery |
+|---|---|---|
+| 14 Sonoma (minimum) | Pending on Sonoma hardware or VM | Pending |
+| 15 Sequoia | Pending | Pending |
+| 26 Tahoe | Pending | Pending |
+
+GitHub [retired the macOS 14 hosted image](https://github.blog/changelog/2026-10-01-github-actions-macos-14-runner-image-retirement/). Keep a separate Sonoma release check. Do not run privileged network experiments on shared CI runners.

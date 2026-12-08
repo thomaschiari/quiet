@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
-export HOME="$(mktemp -d /tmp/quiet.XXXXXX)"
+HOME=$(mktemp -d /tmp/quiet.XXXXXX)
+export HOME
 pid=
 stop() {
   if [ -n "$pid" ]; then

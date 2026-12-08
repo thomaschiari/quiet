@@ -2,6 +2,10 @@
 
 Quiet is a macOS website blocker under development. This branch provides a local **policy preview**. It never changes networking. A lock protects a simulated session through the API only. Engine health is always UNAVAILABLE, including in JSON.
 
+## Supported target
+
+Apple Silicon MacBooks running macOS 14 Sonoma or newer. Run `make verify-macos` in a native arm64 terminal to check the build, deployment metadata, race tests and daemon restart. Compatibility is pending native validation. See the [release matrix](docs/MAC-VALIDATION.md).
+
 ## Try the preview
 
 Use Go 1.24+ with CGO enabled, a C compiler (Xcode Command Line Tools on macOS), and make. Run as your normal user.
