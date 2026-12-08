@@ -1,6 +1,6 @@
 # Phase 0 validation and recovery gate
 
-No privileged experiments have been run. The preview cannot block a site. Run make smoke first. Record OS build, architecture, browser versions, network, VPN and secure DNS settings. The optional probe sends unauthenticated HTTPS requests to the two hosts supplied and prints resolver and curl observations locally.
+Sonoma 14.5 (23F79), arm64, Go 1.27.4 passed the original two-binary preview verification, restart smoke test and manual five-minute lock test. The separate [hosts trial](HOSTS-TRIAL.md) awaits native testing. Run make smoke first. Record OS build, architecture, browser versions, network, VPN and secure DNS settings. The optional probe sends unauthenticated HTTPS requests to the two hosts supplied and prints resolver and curl observations locally.
 
 ```sh
 sh scripts/probe-macos.sh instagram.com example.org
@@ -28,7 +28,7 @@ Run `make verify-macos` on each OS. Record the exact build and chip. Verify Litt
 
 | Native arm64 OS | Build and socket smoke | Browser and recovery |
 |---|---|---|
-| 14 Sonoma (minimum) | Pending on Sonoma hardware or VM | Pending |
+| 14 Sonoma (minimum) | Preview passed on 14.5. Trial pending | Pending |
 | 15 Sequoia | Pending | Pending |
 | 26 Tahoe | Pending | Pending |
 

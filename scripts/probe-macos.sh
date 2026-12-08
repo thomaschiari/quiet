@@ -11,7 +11,7 @@ for host in "$@"; do
   dscacheutil -q host -a name "$host" || true
   for family in 4 6; do
     rc=0
-    curl -q "-$family" -sS -o /dev/null -w "IPv$family HTTP %{http_code}\n" --max-time 8 "https://$host/" || rc=$?
+    curl -q --noproxy "*" "-$family" -sS -o /dev/null -w "IPv$family HTTP %{http_code}\n" --max-time 8 "https://$host/" || rc=$?
     echo "curl exit $rc"
   done
 done
