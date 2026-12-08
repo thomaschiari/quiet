@@ -1,3 +1,5 @@
+For the installed system daemon use [system recovery](SYSTEM.md#administrative-recovery). The instructions below apply only to the standalone trial.
+
 # Recover the five-minute hosts trial
 
 This research helper is independent of quiet and quietd. It edits /private/etc/hosts system-wide and uses /private/var/run/quiet-trial.lock for mutual exclusion. No PF, DNS settings, service installation or automatic reboot cleanup. Validate recovery on an isolated Mac or disposable VM before relying on the timer.

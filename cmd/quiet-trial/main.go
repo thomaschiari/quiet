@@ -24,6 +24,11 @@ func run(args []string) error {
 		return errors.New("requires administrator privileges on Apple Silicon macOS")
 	}
 	action := args[0]
+	if action == "start" {
+		if _, err := os.Lstat("/private/var/db/quiet"); !os.IsNotExist(err) {
+			return errors.New("cannot run trial alongside the system installation")
+		}
+	}
 	fmt.Printf("This will %s a system-wide hosts trial on %s. Type %s to confirm: ", action, hosts, action)
 	var answer string
 	if _, e := fmt.Scanln(&answer); e != nil || answer != action {

@@ -13,7 +13,14 @@ import (
 	"github.com/thomaschiari/quiet/internal/policy"
 )
 
+const SystemDir = "/private/var/db/quiet"
+const SystemSocket = SystemDir + "/quiet.sock"
+
+type Backend interface {
+	Sync([]string, bool) ([]string, error)
+}
 type Reply struct {
+	Verified []string
 	Code     int
 	Error    string
 	Engine   string
@@ -22,9 +29,10 @@ type Reply struct {
 	Desired  []string
 }
 type Store struct {
-	mu  sync.Mutex
-	db  *sql.DB
-	now func() time.Time
+	backend Backend
+	mu      sync.Mutex
+	db      *sql.DB
+	now     func() time.Time
 }
 
 func Directory() (string, error) {
@@ -47,11 +55,14 @@ func Open(path string, now func() time.Time) (*Store, error) {
 	}
 	return &Store{db: db, now: now}, nil
 }
-func (s *Store) Close() error { return s.db.Close() }
+
+// Attach is called before serving clients. A nil backend means preview.
+func (s *Store) Attach(b Backend) { s.backend = b }
+func (s *Store) Close() error     { return s.db.Close() }
 func (s *Store) Run(r policy.Request) Reply {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	fail := Reply{Engine: "UNAVAILABLE", Code: 1, Error: "cannot load or commit preview database"}
+	fail := Reply{Engine: "UNAVAILABLE", Code: 1, Error: "cannot load or commit session database"}
 	tx, e := s.db.Begin()
 	if e != nil {
 		return fail
@@ -63,6 +74,7 @@ func (s *Store) Run(r policy.Request) Reply {
 		return fail
 	}
 	now := s.now()
+	mutation := false
 	dirty := state.Advance(now)
 	switch r.Op {
 	case "status", "list", "doctor", "tick":
@@ -71,6 +83,7 @@ func (s *Store) Run(r policy.Request) Reply {
 			e = policy.Missing
 		}
 	default:
+		mutation = true
 		e = state.Apply(r, now)
 		dirty = dirty || e == nil
 	}
@@ -86,7 +99,7 @@ func (s *Store) Run(r policy.Request) Reply {
 		}
 		return Reply{Engine: "UNAVAILABLE", Code: code, Error: e.Error()}
 	}
-	if dirty {
+	if dirty && (mutation || r.Op == "tick") {
 		b, e := json.Marshal(state)
 		if e != nil {
 			return fail
@@ -99,6 +112,20 @@ func (s *Store) Run(r policy.Request) Reply {
 		return fail
 	}
 	out := Reply{Engine: "UNAVAILABLE", States: map[string]string{}, Desired: state.Union(now), Sessions: policy.State{}}
+	// Commit intent before network I/O. Startup and ticks replay committed
+	// intent if a write failed or the process exited between phases.
+	if s.backend != nil {
+		out.Verified, e = s.backend.Sync(out.Desired, mutation || r.Op == "tick")
+		out.Engine = "HEALTHY"
+		if e != nil {
+			out.Engine = "DEGRADED"
+			out.Code = 7
+			out.Error = e.Error()
+			if mutation {
+				out.Error = "Session change saved. Enforcement failed and will retry: " + out.Error
+			}
+		}
+	}
 	for name, sess := range state {
 		if r.Name == "" || name == r.Name {
 			out.Sessions[name] = sess
@@ -106,4 +133,20 @@ func (s *Store) Run(r policy.Request) Reply {
 		}
 	}
 	return out
+}
+
+// OpenExisting fails closed on a missing or damaged system snapshot. Never
+// run the preview initializer when a previously installed daemon restarts.
+func OpenExisting(path string, now func() time.Time) (*Store, error) {
+	db, e := sql.Open("sqlite3", "file:"+path+"?mode=rw&_busy_timeout=2000")
+	if e != nil {
+		return nil, e
+	}
+	db.SetMaxOpenConns(1)
+	var result string
+	if db.QueryRow("PRAGMA quick_check").Scan(&result) != nil || result != "ok" {
+		db.Close()
+		return nil, errors.New("system database missing or damaged")
+	}
+	return &Store{db: db, now: now}, nil
 }

@@ -1,6 +1,6 @@
 # Quiet
 
-Quiet is a macOS website blocker under development. This branch provides a local **policy preview**. The preview daemon never changes networking. A separate [opt-in hosts experiment](docs/HOSTS-TRIAL.md) can change system networking for five minutes and requires [recovery preparation](docs/RECOVERY.md). A lock protects a simulated session through the API only. Engine health is always UNAVAILABLE, including in JSON.
+Quiet is a macOS website blocker under development. [System mode](docs/SYSTEM.md) runs a privileged LaunchDaemon and manages exact hosts entries. It is an experimental opt-in installation. The ordinary development CLI defaults to a separate preview. Add `--system` to target the installed daemon. The [standalone trial](docs/HOSTS-TRIAL.md) is only for machines without the service.
 
 ## Supported target
 
@@ -38,8 +38,8 @@ Use `schedule add NAME --days mon-fri --from 08:00 --to 10:00` while inactive. W
 
 ## Boundaries
 
-The daemon serializes mutations and persists a version-one preview JSON snapshot in SQLite. It evaluates recurring windows on request and checks due changes every five seconds. The private directory limits socket access. The owner can still edit state. There is no privileged installation, peer authentication, clock hardening, network backend, production schema migration, audit trail, import/export, service catalog or schedule removal yet. Doctor currently reports preview state only. A full-week recurring schedule may never become editable. See the [decision record](docs/ADR-001.md) before working on enforcement.
+Both modes serialize mutations and persist SQLite snapshots. Preview uses user-owned state and never edits networking. System mode has a separate root-owned database and verifies the connecting UID. Clock hardening, migration tooling, audit history, import/export and schedule removal remain open. A recurring schedule covering the entire week may never become editable.
 
-Stop the foreground daemon with Ctrl-C. All preview data lives in ~/.quiet-preview. Move that directory aside after stopping the daemon to archive it. No system recovery is necessary for this build.
+Stop the foreground daemon with Ctrl-C. All preview data lives in ~/.quiet-preview. Move that directory aside after stopping the daemon to archive it. No system recovery is necessary for preview.
 
 [Requirements](PRD.md) · [Mac validation](docs/MAC-VALIDATION.md)

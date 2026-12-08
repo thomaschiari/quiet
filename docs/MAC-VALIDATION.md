@@ -28,7 +28,7 @@ Run `make verify-macos` on each OS. Record the exact build and chip. Verify Litt
 
 | Native arm64 OS | Build and socket smoke | Browser and recovery |
 |---|---|---|
-| 14 Sonoma (minimum) | All three binaries passed verification on 14.5 | Blocking reported, Ctrl-C cleanup observed |
+| 14 Sonoma (minimum) | All three binaries passed verification on 14.5 | Little Arc trial passed, both sites restored after Ctrl-C |
 | 15 Sequoia | Pending | Pending |
 | 26 Tahoe | Pending | Pending |
 
@@ -38,4 +38,4 @@ GitHub [retired the macOS 14 hosted image](https://github.blog/changelog/2026-10
 
 User report for 6f72a4d on macOS 14.5 (23F79), arm64, Go 1.27.4. The helper installed its entries and the user confirmed that the tested sites were blocked. Ctrl-C triggered the removal message. Running recover afterward returned without a reported error. This exercised recovery with no expected entries remaining.
 
-Still open: identify the browsers used, verify Little Arc explicitly, compare an unrelated control, let the timer expire without interruption, and check both access restoration and a clean hosts diff. Recovery from an interrupted process with entries still present remains unverified on macOS.
+The user confirmed Little Arc was tested and both Instagram and YouTube were immediately accessible after Ctrl-C. Still open are an unrelated control, automatic expiry and a clean hosts diff. Recovery from an interrupted process with entries still present remains unverified on macOS.
