@@ -1,0 +1,35 @@
+# Phase 0 validation and recovery gate
+
+No privileged experiments have been run. The preview cannot block a site. Run make smoke first. Record OS build, architecture, browser versions, network, VPN and secure DNS settings. The optional probe sends unauthenticated HTTPS requests to the two hosts supplied and prints resolver and curl observations locally.
+
+```sh
+sh scripts/probe-macos.sh instagram.com example.org
+sh scripts/probe-macos.sh www.instagram.com example.org
+```
+
+Record a reachable baseline before testing a candidate. Repeat during enforcement and after removal. An HTTP error still demonstrates reachability. A timeout or an unavailable IPv6 route alone proves nothing. Compare with the same network and a working unrelated control.
+
+| Scenario | Evidence required | Result |
+|---|---|---|
+| Arc, Little Arc, Safari, Chrome, Firefox | Fresh navigation, private profile, warm tab and existing stream in each applicable mode | Pending |
+| Apex, www, unseen subdomain, shared address neighbor | Explicit coverage and unrelated site intact | Pending |
+| DNS and transport | IPv4/6, encrypted DNS, HTTP/3, direct IP, proxy, VPN, network switch | Pending |
+| Developer tools | Git, SSH, Docker, package installs, localhost and sign-in work | Pending |
+| Lifecycle | Sleep, kill, reboot, overlapping expiry, clock jump, interrupted apply | Pending |
+| Recovery | CLI and daemon unavailable, foreign rules and concurrent hosts edits survive | Pending |
+
+## Before any privileged change
+
+Obtain explicit authorization on a disposable Mac with console admin access. Inventory existing configuration, ownership and hashes. Prepare an independently executable, reviewed recovery tool for the specific backend and test it against fixtures first. Require authentication and confirmation. Stop only Quiet's service, remove only its uniquely identified entries and anchor, preserve foreign edits, validate configuration and compare against inventory. Never flush global PF state or blindly restore an old hosts file. Verify control and target reachability and record recovery locally. If ownership is ambiguous, stop and inspect the diff. This is a design checklist. A verified backend-specific recovery procedure remains a prerequisite for installation.
+
+## Apple Silicon release matrix
+
+Run `make verify-macos` on each OS. Record the exact build and chip. Verify Little Arc manually using the scenarios above on each supported major version. Repeat on new macOS releases before claiming compatibility. A deployment target alone cannot prove runtime behavior.
+
+| Native arm64 OS | Build and socket smoke | Browser and recovery |
+|---|---|---|
+| 14 Sonoma (minimum) | Pending on Sonoma hardware or VM | Pending |
+| 15 Sequoia | Pending | Pending |
+| 26 Tahoe | Pending | Pending |
+
+GitHub [retired the macOS 14 hosted image](https://github.blog/changelog/2026-10-01-github-actions-macos-14-runner-image-retirement/). Keep a separate Sonoma release check. Do not run privileged network experiments on shared CI runners.
