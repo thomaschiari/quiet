@@ -1,6 +1,6 @@
 # Phase 0 validation and recovery gate
 
-Sonoma 14.5 (23F79), arm64, Go 1.27.4 passed the original two-binary preview verification, restart smoke test and manual five-minute lock test. The separate [hosts trial](HOSTS-TRIAL.md) awaits native testing. Run make smoke first. Record OS build, architecture, browser versions, network, VPN and secure DNS settings. The optional probe sends unauthenticated HTTPS requests to the two hosts supplied and prints resolver and curl observations locally.
+Sonoma 14.5 (23F79), arm64, Go 1.27.4 passed the original two-binary preview verification, restart smoke test and manual five-minute lock test. The separate [hosts trial](HOSTS-TRIAL.md) was exercised on the same Mac. See the observations below. Run make smoke first. Record OS build, architecture, browser versions, network, VPN and secure DNS settings. The optional probe sends unauthenticated HTTPS requests to the two hosts supplied and prints resolver and curl observations locally.
 
 ```sh
 sh scripts/probe-macos.sh instagram.com example.org
@@ -28,8 +28,14 @@ Run `make verify-macos` on each OS. Record the exact build and chip. Verify Litt
 
 | Native arm64 OS | Build and socket smoke | Browser and recovery |
 |---|---|---|
-| 14 Sonoma (minimum) | Preview passed on 14.5. Trial pending | Pending |
+| 14 Sonoma (minimum) | All three binaries passed verification on 14.5 | Blocking reported, Ctrl-C cleanup observed |
 | 15 Sequoia | Pending | Pending |
 | 26 Tahoe | Pending | Pending |
 
 GitHub [retired the macOS 14 hosted image](https://github.blog/changelog/2026-10-01-github-actions-macos-14-runner-image-retirement/). Keep a separate Sonoma release check. Do not run privileged network experiments on shared CI runners.
+
+## Sonoma trial observations · 2026-12-08
+
+User report for 6f72a4d on macOS 14.5 (23F79), arm64, Go 1.27.4. The helper installed its entries and the user confirmed that the tested sites were blocked. Ctrl-C triggered the removal message. Running recover afterward returned without a reported error. This exercised recovery with no expected entries remaining.
+
+Still open: identify the browsers used, verify Little Arc explicitly, compare an unrelated control, let the timer expire without interruption, and check both access restoration and a clean hosts diff. Recovery from an interrupted process with entries still present remains unverified on macOS.
