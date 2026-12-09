@@ -9,15 +9,22 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
 
 func zone() string {
-	path, _ := filepath.EvalSymlinks("/etc/localtime")
-	_, name, _ := strings.Cut(path, "/zoneinfo/")
-	return name
+	link, _ := os.Readlink("/etc/localtime")
+	resolved, _ := filepath.EvalSymlinks("/etc/localtime")
+	for _, path := range []string{link, resolved} {
+		if _, name, ok := strings.Cut(path, "/zoneinfo/"); ok {
+			if _, e := time.LoadLocation(name); e == nil && name != "" {
+				return name
+			}
+		}
+	}
+	return ""
 }
 func call(r policy.Request, system bool) preview.Reply {
 	fail := preview.Reply{Code: 5, Error: "preview daemon unavailable", Engine: "UNAVAILABLE"}
@@ -46,23 +53,29 @@ func call(r policy.Request, system bool) preview.Reply {
 	return out
 }
 func main() {
-	root := &cobra.Command{Use: "quiet", Short: "Quiet session manager (preview by default)", SilenceUsage: true}
-	root.CompletionOptions.DisableDefaultCmd = true
+	name := filepath.Base(os.Args[0])
+	installed := name == "quietly"
+	root := &cobra.Command{Use: name, Short: "Manage website blocks and weekly schedules", SilenceUsage: true, Args: cobra.NoArgs}
+	root.Example = fmt.Sprintf("  %[1]s create afternoons example.org --days daily --from 2pm --to 4pm --enable\n  %[1]s create work example.net --days weekdays --from 10am --to 1pm --enable\n  %[1]s schedule list work", name)
+	root.CompletionOptions.DisableDefaultCmd = !installed
 	var machine, system bool
-	root.PersistentFlags().BoolVar(&system, "system", false, "use the installed system daemon")
+	system = installed
+	if !installed {
+		root.PersistentFlags().BoolVar(&system, "system", false, "use the installed system daemon")
+	}
 	root.PersistentFlags().BoolVar(&machine, "json", false, "JSON output")
-	root.AddCommand(&cobra.Command{Use: "version", Args: cobra.NoArgs, Run: func(*cobra.Command, []string) { fmt.Println("quiet 0.2-dev") }})
-	schedule := &cobra.Command{Use: "schedule"}
+	root.AddCommand(&cobra.Command{Use: "version", Short: "Print the CLI version", Args: cobra.NoArgs, Run: func(*cobra.Command, []string) { fmt.Println(name, "0.3.0-alpha") }})
+	schedule := &cobra.Command{Use: "schedule", Short: "List, add, replace or remove recurring windows"}
 	root.AddCommand(schedule)
 	code := 0
-	for _, op := range strings.Fields("create enable disable delete add remove start extend list status show doctor domains request-change cancel-change pending schedule-add schedule-list") {
+	for _, op := range strings.Fields("create enable disable delete add remove start extend list status show doctor domains request-change cancel-change pending schedule-create schedule-add schedule-list schedule-set schedule-remove") {
 		var r policy.Request
 		r.Op = op
 		parent := root
 		if strings.HasPrefix(op, "schedule-") {
 			parent = schedule
 		}
-		cmd := &cobra.Command{Use: strings.TrimPrefix(op, "schedule-") + " NAME", Args: cobra.ExactArgs(1)}
+		cmd := &cobra.Command{Short: descriptions[op], Use: strings.TrimPrefix(op, "schedule-") + " NAME", Args: cobra.ExactArgs(1)}
 		f := cmd.Flags()
 		var always, manual, disable, del bool
 		var remove string
@@ -80,23 +93,43 @@ func main() {
 			f.BoolVar(&del, "delete", false, "delete after 48h")
 			f.StringVar(&remove, "remove", "", "domain to remove after 48h")
 			cmd.MarkFlagsMutuallyExclusive("disable", "delete", "remove")
-		case "create":
-			f.BoolVar(&always, "always", false, "permanent")
-			f.BoolVar(&manual, "manual", false, "manual timer")
-			cmd.MarkFlagsMutuallyExclusive("always", "manual")
+		case "schedule-remove":
+			cmd.Use += " NUMBER"
+			cmd.Args = cobra.ExactArgs(2)
+		case "create", "schedule-create":
+			cmd.Use += " [DOMAIN...]"
+			cmd.Args = cobra.MinimumNArgs(1)
+			f.BoolVar(&r.Enable, "enable", false, "enable immediately after validating all domains")
+			if op == "create" {
+				f.BoolVar(&always, "always", false, "permanent")
+				f.BoolVar(&manual, "manual", false, "manual timer")
+				cmd.MarkFlagsMutuallyExclusive("always", "manual")
+			}
 			f.StringVar(&r.Zone, "timezone", "", "IANA time zone")
 			fallthrough
-		case "schedule-add":
-			f.StringVar(&r.From, "from", "", "start HH:MM")
-			f.StringVar(&r.To, "to", "", "end HH:MM")
-			f.StringVar(&r.Days, "days", "", "e.g. mon-fri")
+		case "schedule-add", "schedule-set":
+			if op == "schedule-set" {
+				cmd.Use += " NUMBER"
+				cmd.Args = cobra.ExactArgs(2)
+			}
+			f.StringVar(&r.From, "from", "", "start, e.g. 2pm or 14:00")
+			f.StringVar(&r.To, "to", "", "end, e.g. 4pm or 16:00")
+			f.StringVar(&r.Days, "days", "", "daily, weekdays, weekends, mon-fri or mon,wed")
 		}
 		cmd.Run = func(c *cobra.Command, args []string) {
 			if len(args) > 0 {
 				r.Name = args[0]
 				r.Domains = args[1:]
 			}
-			if op == "create" {
+			if op == "schedule-set" || op == "schedule-remove" {
+				r.WindowID, _ = strconv.Atoi(args[1])
+				r.Domains = nil
+			}
+			if (op == "schedule-add" || op == "schedule-set") && r.Days == "" {
+				r.Days = "daily"
+			}
+			if op == "create" || op == "schedule-create" {
+				r.Op = "create"
 				switch {
 				case always:
 					r.Kind = "always"
@@ -104,6 +137,9 @@ func main() {
 					r.Kind = "manual"
 				default:
 					r.Kind = "recurring"
+					if r.Days == "" && r.From != "" && r.To != "" {
+						r.Days = "daily"
+					}
 					if r.Zone == "" {
 						r.Zone = zone()
 					}
@@ -124,38 +160,10 @@ func main() {
 				json.NewEncoder(os.Stdout).Encode(out)
 				return
 			}
-			if code != 0 {
-				fmt.Fprintln(os.Stderr, out.Error)
-				if code != 7 {
-					return
-				}
-			}
-			if system {
-				fmt.Printf("SYSTEM    Hosts %s    Verified entries: %s\n", out.Engine, strings.Join(out.Verified, ", "))
-			} else {
-				fmt.Println("PREVIEW    Enforcement UNAVAILABLE    Preview makes no network changes")
-			}
-			names := []string{}
-			for n := range out.Sessions {
-				names = append(names, n)
-			}
-			sort.Strings(names)
-			for _, n := range names {
-				s := out.Sessions[n]
-				fmt.Printf("%-20s %-16s %s  %s\n", n, out.States[n], s.Kind, strings.Join(s.Domains, ", "))
-				if s.Pending != nil {
-					fmt.Printf("  %s %s at %s\n", s.Pending.Action, s.Pending.Domain, s.Pending.Due.Local().Format(time.RFC3339))
-				}
-				if s.Kind == "manual" && out.States[n] == "LOCKED" {
-					fmt.Printf("  Until %s (%s remaining)\n", s.Until.Local().Format(time.RFC3339), max(time.Duration(0), time.Until(s.Until).Round(time.Second)))
-				}
-				if op == "show" || op == "schedule-list" {
-					for i, w := range s.Windows {
-						fmt.Printf("  %d %s Sun–Sat %v %02d:%02d–%02d:%02d\n", i+1, s.Zone, w.Days, w.Start/60, w.Start%60, w.End/60, w.End%60)
-					}
-				}
-			}
-			fmt.Println("Desired policy:", strings.Join(out.Desired, ", "))
+			render(os.Stdout, os.Stderr, out, r, system, name)
+		}
+		if op == "status" {
+			root.Run = cmd.Run
 		}
 		parent.AddCommand(cmd)
 	}

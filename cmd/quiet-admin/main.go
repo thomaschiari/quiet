@@ -53,9 +53,10 @@ func run(op string) error {
 		if e != nil {
 			return e
 		}
-		return s.Close()
+		defer s.Close()
+		return s.ProtectClock()
 	}
-	if op != "check" && op != "remove" {
+	if op != "check" && op != "remove" && op != "offline" {
 		return errors.New("invalid operation")
 	}
 	s, e := preview.OpenExisting(database, time.Now)
@@ -63,10 +64,15 @@ func run(op string) error {
 		return e
 	}
 	defer s.Close()
+	if e = s.ProtectClock(); e != nil {
+		return e
+	}
+
 	r := s.Run(policy.Request{Op: "status"})
 	if r.Code != 0 {
 		return errors.New(r.Error)
 	}
+
 	locked := false
 	for name, status := range r.States {
 		if status == "LOCKED" || status == "CHANGE_PENDING" {
@@ -76,13 +82,16 @@ func run(op string) error {
 			if x.Kind == "manual" {
 				fmt.Fprintln(os.Stderr, "Until", x.Until.Local())
 			}
+			if next, ok := x.NextChange(r.Now); ok {
+				fmt.Fprintln(os.Stderr, "Until", next)
+			}
 			if x.Pending != nil {
 				fmt.Fprintln(os.Stderr, "Change due", x.Pending.Due.Local())
 			}
 		}
 	}
 	if locked {
-		return errors.New("active sessions prevent removal")
+		return errors.New("active sessions prevent update or removal")
 	}
 	if op == "remove" {
 		_, e = h.Sync(nil, true)

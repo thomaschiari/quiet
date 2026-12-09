@@ -21,6 +21,12 @@ start() {
   exit 1
 }
 start
+bin/quiet schedule create afternoon example.org --days daily --from 2pm --to 4pm --timezone America/Sao_Paulo
+bin/quiet schedule add afternoon --days weekdays --from 10am --to 1pm
+bin/quiet schedule list afternoon | grep -q 'Weekdays'
+bin/quiet schedule set afternoon 2 --days weekends --from 11am --to 1pm
+bin/quiet schedule remove afternoon 2
+bin/quiet enable afternoon
 bin/quiet create social --always
 bin/quiet add social instagram.com
 bin/quiet enable social
@@ -34,6 +40,7 @@ bin/quiet enable focus
 bin/quiet start focus --duration 1h30m
 stop
 start
+bin/quiet --json | grep -q afternoon
 bin/quiet status --json | grep -q CHANGE_PENDING
 bin/quiet status --json | grep -q UNAVAILABLE
 for name in social focus; do

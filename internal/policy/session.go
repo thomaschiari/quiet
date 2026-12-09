@@ -13,6 +13,8 @@ import (
 type Request struct {
 	Op, Name, Kind, Days, From, To, Zone, Duration, Change string
 	Domains                                                []string
+	WindowID                                               int
+	Enable                                                 bool
 }
 type Change struct {
 	Action, Domain string
@@ -125,7 +127,7 @@ func (db State) Advance(t time.Time) bool {
 // Apply runs on a private transaction snapshot after due changes are applied.
 func (db State) Apply(r Request, t time.Time) error {
 	switch r.Op {
-	case "create", "delete", "enable", "disable", "add", "remove", "schedule-add", "start", "extend", "request-change", "cancel-change":
+	case "create", "delete", "enable", "disable", "add", "remove", "schedule-add", "schedule-set", "schedule-remove", "start", "extend", "request-change", "cancel-change":
 	default:
 		return invalid
 	}
@@ -145,7 +147,7 @@ func (db State) Apply(r Request, t time.Time) error {
 			}
 		case "recurring":
 			if r.Zone == "" || r.Zone == "Local" {
-				return errors.New("specify an IANA time zone")
+				return errors.New("could not detect your time zone. Use --timezone America/Sao_Paulo or another IANA zone")
 			}
 			if _, e := time.LoadLocation(r.Zone); e != nil {
 				return invalid
@@ -159,7 +161,20 @@ func (db State) Apply(r Request, t time.Time) error {
 		default:
 			return invalid
 		}
-		db[r.Name] = s
+		// Build the entire proposal privately so a bad domain cannot leave
+		// an enabled or partially populated session behind.
+		candidate := State{r.Name: s}
+		if len(r.Domains) > 0 {
+			if e := candidate.Apply(Request{Op: "add", Name: r.Name, Domains: r.Domains}, t); e != nil {
+				return e
+			}
+		}
+		if r.Enable {
+			if e := candidate.Apply(Request{Op: "enable", Name: r.Name}, t); e != nil {
+				return e
+			}
+		}
+		db[r.Name] = candidate[r.Name]
 		return nil
 	}
 	if !ok {
@@ -217,7 +232,15 @@ func (db State) Apply(r Request, t time.Time) error {
 			return Conflict
 		}
 		slices.Sort(s.Domains)
-	case "schedule-add":
+	case "schedule-remove":
+		if s.Kind != "recurring" || r.WindowID < 1 || r.WindowID > len(s.Windows) {
+			return errors.New("choose an existing window number")
+		}
+		if len(s.Windows) == 1 {
+			return errors.New("use schedule set to replace the only window")
+		}
+		s.Windows = slices.Delete(slices.Clone(s.Windows), r.WindowID-1, r.WindowID)
+	case "schedule-add", "schedule-set":
 		if s.Kind != "recurring" {
 			return invalid
 		}
@@ -225,7 +248,18 @@ func (db State) Apply(r Request, t time.Time) error {
 		if e != nil {
 			return e
 		}
-		s.Windows = append(s.Windows, w)
+		if r.Op == "schedule-set" {
+			if r.WindowID < 1 || r.WindowID > len(s.Windows) {
+				return errors.New("choose an existing window number")
+			}
+			s.Windows = slices.Clone(s.Windows)
+			s.Windows[r.WindowID-1] = w
+		} else {
+			if slices.Contains(s.Windows, w) {
+				return Conflict
+			}
+			s.Windows = append(s.Windows, w)
+		}
 	case "start", "extend":
 		if s.Kind != "manual" || !s.Enabled {
 			return Conflict

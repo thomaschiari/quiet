@@ -38,6 +38,15 @@ type Window struct {
 
 func window(days, from, to string) (Window, error) {
 	var w Window
+	days = strings.ToLower(strings.TrimSpace(days))
+	switch days {
+	case "daily", "everyday":
+		days = "mon-sun"
+	case "weekdays":
+		days = "mon-fri"
+	case "weekends":
+		days = "sat-sun"
+	}
 	invalid := errors.New("expected days like mon-fri or sat,sun and distinct HH:MM boundaries")
 	day := func(s string) int {
 		for i, d := range []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"} {
@@ -61,6 +70,12 @@ func window(days, from, to string) (Window, error) {
 		}
 	}
 	minute := func(s string) int {
+		s = strings.ToLower(strings.TrimSpace(s))
+		for _, layout := range []string{"3pm", "3:04pm"} {
+			if t, e := time.Parse(layout, s); e == nil && s[0] != '0' {
+				return t.Hour()*60 + t.Minute()
+			}
+		}
 		t, e := time.Parse("15:04", s)
 		if e != nil || len(s) != 5 {
 			return -1
@@ -86,4 +101,34 @@ func (w Window) contains(t time.Time) bool {
 		return w.Days[d] && m >= w.Start && m < w.End
 	}
 	return (w.Days[d] && m >= w.Start) || (w.Days[(d+6)%7] && m < w.End)
+}
+
+// NextChange walks real minutes in the pinned zone so a DST fold, overnight
+// range or adjacent window cannot produce a spurious transition.
+func (s Session) NextChange(now time.Time) (time.Time, bool) {
+	if !s.Enabled || s.Kind != "recurring" {
+		return time.Time{}, false
+	}
+	loc, e := time.LoadLocation(s.Zone)
+	if e != nil {
+		return time.Time{}, false
+	}
+	matches := func(t time.Time) bool {
+		for _, w := range s.Windows {
+			if w.contains(t) {
+				return true
+			}
+		}
+		return false
+	}
+	t := now.In(loc)
+	active := matches(t)
+	t = t.Truncate(time.Minute)
+	for range 8 * 24 * 60 {
+		t = t.Add(time.Minute)
+		if matches(t) != active {
+			return t, true
+		}
+	}
+	return time.Time{}, false
 }

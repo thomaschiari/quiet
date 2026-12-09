@@ -84,6 +84,9 @@ func main() {
 	defer s.Close()
 	sock := filepath.Join(dir, "quiet.sock")
 	if system {
+		if e = s.ProtectClock(); e != nil {
+			log.Fatal(e)
+		}
 		sock = preview.SystemSocket
 		s.Attach(hosts.Engine{Path: hosts.Path})
 		if r := s.Run(policy.Request{Op: "tick"}); r.Code != 0 {

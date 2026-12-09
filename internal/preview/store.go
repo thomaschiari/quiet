@@ -20,15 +20,19 @@ type Backend interface {
 	Sync([]string, bool) ([]string, error)
 }
 type Reply struct {
-	Verified []string
-	Code     int
-	Error    string
-	Engine   string
-	Sessions policy.State
-	States   map[string]string
-	Desired  []string
+	Now              time.Time
+	ClockProtected   bool
+	ClockSkewSeconds int64
+	Verified         []string
+	Code             int
+	Error            string
+	Engine           string
+	Sessions         policy.State
+	States           map[string]string
+	Desired          []string
 }
 type Store struct {
+	guarded func() (time.Time, error)
 	backend Backend
 	mu      sync.Mutex
 	db      *sql.DB
@@ -73,7 +77,16 @@ func (s *Store) Run(r policy.Request) Reply {
 	if tx.QueryRow("SELECT data FROM snapshot WHERE id=1").Scan(&raw) != nil || json.Unmarshal([]byte(raw), &state) != nil || state == nil {
 		return fail
 	}
-	now := s.now()
+	wall := s.now()
+	now := wall
+	if s.guarded != nil {
+		now, e = s.guarded()
+		if e != nil {
+			fail.Error = e.Error()
+			return fail
+		}
+	}
+	meta := Reply{Now: now.UTC(), ClockProtected: s.guarded != nil, ClockSkewSeconds: int64(wall.Sub(now) / time.Second), Engine: "UNAVAILABLE", States: map[string]string{}, Sessions: policy.State{}}
 	mutation := false
 	dirty := state.Advance(now)
 	switch r.Op {
@@ -97,7 +110,13 @@ func (s *Store) Run(r policy.Request) Reply {
 		case errors.Is(e, policy.Conflict):
 			code = 8
 		}
-		return Reply{Engine: "UNAVAILABLE", Code: code, Error: e.Error()}
+		meta.Code = code
+		meta.Error = e.Error()
+		if sess, ok := state[r.Name]; ok {
+			meta.Sessions[r.Name] = sess
+			meta.States[r.Name] = sess.Status(now)
+		}
+		return meta
 	}
 	if dirty && (mutation || r.Op == "tick") {
 		b, e := json.Marshal(state)
@@ -111,7 +130,8 @@ func (s *Store) Run(r policy.Request) Reply {
 	if tx.Commit() != nil {
 		return fail
 	}
-	out := Reply{Engine: "UNAVAILABLE", States: map[string]string{}, Desired: state.Union(now), Sessions: policy.State{}}
+	out := meta
+	out.Desired = state.Union(now)
 	// Commit intent before network I/O. Startup and ticks replay committed
 	// intent if a write failed or the process exited between phases.
 	if s.backend != nil {
