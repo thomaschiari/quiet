@@ -9,7 +9,7 @@ version=$(sw_vers -productVersion)
 sw_vers
 go version
 make test build
-for binary in bin/quiet bin/quietd bin/quiet-trial; do
+for binary in bin/quiet bin/quietd bin/quiet-trial bin/quiet-admin; do
   xcrun lipo "$binary" -verify_arch arm64
   xcrun vtool -show-build "$binary" | awk '
     $1 == "minos" { print; found=1; if ($2+0 > 14.0) exit 1 }

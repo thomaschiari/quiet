@@ -19,9 +19,14 @@ func zone() string {
 	_, name, _ := strings.Cut(path, "/zoneinfo/")
 	return name
 }
-func call(r policy.Request) preview.Reply {
+func call(r policy.Request, system bool) preview.Reply {
 	fail := preview.Reply{Code: 5, Error: "preview daemon unavailable", Engine: "UNAVAILABLE"}
 	dir, e := preview.Directory()
+	if system {
+		dir = preview.SystemDir
+		e = nil
+		fail.Error = "system daemon unavailable"
+	}
 	if e != nil {
 		return fail
 	}
@@ -41,11 +46,12 @@ func call(r policy.Request) preview.Reply {
 	return out
 }
 func main() {
-	root := &cobra.Command{Use: "quiet", Short: "Local policy preview. No network enforcement.", SilenceUsage: true}
+	root := &cobra.Command{Use: "quiet", Short: "Quiet session manager (preview by default)", SilenceUsage: true}
 	root.CompletionOptions.DisableDefaultCmd = true
-	var machine bool
+	var machine, system bool
+	root.PersistentFlags().BoolVar(&system, "system", false, "use the installed system daemon")
 	root.PersistentFlags().BoolVar(&machine, "json", false, "JSON output")
-	root.AddCommand(&cobra.Command{Use: "version", Args: cobra.NoArgs, Run: func(*cobra.Command, []string) { fmt.Println("quiet 0.1-preview") }})
+	root.AddCommand(&cobra.Command{Use: "version", Args: cobra.NoArgs, Run: func(*cobra.Command, []string) { fmt.Println("quiet 0.2-dev") }})
 	schedule := &cobra.Command{Use: "schedule"}
 	root.AddCommand(schedule)
 	code := 0
@@ -112,7 +118,7 @@ func main() {
 				r.Change = "remove"
 				r.Domains = []string{remove}
 			}
-			out := call(r)
+			out := call(r, system)
 			code = out.Code
 			if machine {
 				json.NewEncoder(os.Stdout).Encode(out)
@@ -120,9 +126,15 @@ func main() {
 			}
 			if code != 0 {
 				fmt.Fprintln(os.Stderr, out.Error)
-				return
+				if code != 7 {
+					return
+				}
 			}
-			fmt.Println("PREVIEW    Enforcement UNAVAILABLE    No sites blocked by Quiet")
+			if system {
+				fmt.Printf("SYSTEM    Hosts %s    Verified entries: %s\n", out.Engine, strings.Join(out.Verified, ", "))
+			} else {
+				fmt.Println("PREVIEW    Enforcement UNAVAILABLE    Preview makes no network changes")
+			}
 			names := []string{}
 			for n := range out.Sessions {
 				names = append(names, n)
@@ -132,10 +144,10 @@ func main() {
 				s := out.Sessions[n]
 				fmt.Printf("%-20s %-16s %s  %s\n", n, out.States[n], s.Kind, strings.Join(s.Domains, ", "))
 				if s.Pending != nil {
-					fmt.Printf("  %s %s at %s\n", s.Pending.Action, s.Pending.Domain, s.Pending.Due)
+					fmt.Printf("  %s %s at %s\n", s.Pending.Action, s.Pending.Domain, s.Pending.Due.Local().Format(time.RFC3339))
 				}
 				if s.Kind == "manual" && out.States[n] == "LOCKED" {
-					fmt.Println("  Until", s.Until)
+					fmt.Printf("  Until %s (%s remaining)\n", s.Until.Local().Format(time.RFC3339), max(time.Duration(0), time.Until(s.Until).Round(time.Second)))
 				}
 				if op == "show" || op == "schedule-list" {
 					for i, w := range s.Windows {

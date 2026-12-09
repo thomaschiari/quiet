@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/thomaschiari/quiet/internal/hosts"
 	"github.com/thomaschiari/quiet/internal/policy"
 	"github.com/thomaschiari/quiet/internal/preview"
 	"io"
@@ -10,6 +11,9 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -32,31 +36,60 @@ func exchange(in io.Reader, out io.Writer, s *preview.Store) {
 	json.NewEncoder(out).Encode(reply)
 }
 func main() {
-	if os.Geteuid() == 0 {
-		log.Fatal("never run preview as root")
-	}
+	system := len(os.Args) == 2 && os.Args[1] == "--system"
+	uid := os.Geteuid()
 	dir, e := preview.Directory()
-	if e != nil {
-		log.Fatal(e)
-	}
-	if e = os.MkdirAll(dir, 0700); e != nil {
-		log.Fatal(e)
+	if system {
+		if uid != 0 || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+			log.Fatal("system mode requires launchd on arm64 macOS")
+		}
+		syscall.Umask(0077)
+		dir = preview.SystemDir + "/state"
+		raw, err := os.ReadFile(dir + "/uid")
+		if err != nil {
+			log.Fatal(err)
+		}
+		uid, e = strconv.Atoi(strings.TrimSpace(string(raw)))
+		if e != nil || uid < 1 {
+			log.Fatal("invalid authorized UID")
+		}
+	} else {
+		if uid == 0 || len(os.Args) != 1 {
+			log.Fatal("preview requires an ordinary user and no arguments")
+		}
+		if e != nil {
+			log.Fatal(e)
+		}
+		if e = os.MkdirAll(dir, 0700); e != nil {
+			log.Fatal(e)
+		}
 	}
 	info, e := os.Lstat(dir)
 	if e != nil || !info.IsDir() || info.Mode().Perm() != 0700 || int(info.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() {
-		log.Fatal("expected private preview directory owned by current user")
+		log.Fatal("unsafe state directory")
 	}
 	lock, e := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0600)
 	if e != nil || syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 		log.Fatal("cannot acquire preview lock")
 	}
 	defer lock.Close()
-	s, e := preview.Open(filepath.Join(dir, "quiet.db"), time.Now)
+	open := preview.Open
+	if system {
+		open = preview.OpenExisting
+	}
+	s, e := open(filepath.Join(dir, "quiet.db"), time.Now)
 	if e != nil {
 		log.Fatal(e)
 	}
 	defer s.Close()
 	sock := filepath.Join(dir, "quiet.sock")
+	if system {
+		sock = preview.SystemSocket
+		s.Attach(hosts.Engine{Path: hosts.Path})
+		if r := s.Run(policy.Request{Op: "tick"}); r.Code != 0 {
+			log.Print(r.Error)
+		}
+	}
 	if e = os.Remove(sock); e != nil && !os.IsNotExist(e) {
 		log.Fatal(e)
 	}
@@ -65,7 +98,16 @@ func main() {
 		log.Fatal(e)
 	}
 	defer l.Close()
-	log.Print("preview only — network enforcement unavailable")
+	if system {
+		if e = os.Chmod(sock, 0600); e != nil {
+			log.Fatal(e)
+		}
+		if e = os.Chown(sock, uid, -1); e != nil {
+			log.Fatal(e)
+		}
+	} else {
+		log.Print("preview only — network enforcement unavailable")
+	}
 	go func() {
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
@@ -80,6 +122,10 @@ func main() {
 		c, e := l.Accept()
 		if e != nil {
 			log.Fatal(e)
+		}
+		if system && !authorized(c.(*net.UnixConn), uid) {
+			c.Close()
+			continue
 		}
 		slots <- struct{}{}
 		go func() { defer func() { <-slots }(); serve(c, s) }()

@@ -16,3 +16,12 @@ smoke: build
 .PHONY: verify-macos
 verify-macos:
 	sh scripts/verify-macos.sh
+
+.PHONY: install install-dry-run uninstall
+install-dry-run: verify-macos
+	sh scripts/install.sh --dry-run
+install: install-dry-run
+	sudo /bin/sh scripts/install.sh
+	@for n in 1 2 3 4 5; do /private/var/db/quiet/bin/quiet --system doctor && exit 0; sleep 1; done; echo "Health check failed. See docs/SYSTEM.md"; exit 1
+uninstall:
+	sudo /bin/sh /private/var/db/quiet/state/remove.sh uninstall
