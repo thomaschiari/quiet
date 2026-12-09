@@ -1,6 +1,6 @@
 # Quiet
 
-Quiet is a macOS website blocker under development. This branch provides a local **policy preview**. It never changes networking. A lock protects a simulated session through the API only. Engine health is always UNAVAILABLE, including in JSON.
+Quiet is a macOS website blocker under development. This branch provides a local **policy preview**. The preview daemon never changes networking. A separate [opt-in hosts experiment](docs/HOSTS-TRIAL.md) can change system networking for five minutes and requires [recovery preparation](docs/RECOVERY.md). A lock protects a simulated session through the API only. Engine health is always UNAVAILABLE, including in JSON.
 
 ## Supported target
 
