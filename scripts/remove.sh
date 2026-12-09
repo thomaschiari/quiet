@@ -7,8 +7,16 @@ admin=$root/bin/quiet-admin
 plist=/Library/LaunchDaemons/local.quiet.daemon.plist
 service=system/local.quiet.daemon
 [ "$(id -u)" = 0 ] || exit 1
+guard=/private/var/run/local.quiet.maintenance
+mkdir "$guard" || { echo "Another maintenance operation is in progress" >&2; exit 1; }
+trap 'rmdir "$guard"' EXIT
 case "${1:-}" in
-  uninstall) "$admin" check; action=remove ;;
+  uninstall)
+    "$admin" check
+    printf 'Uninstall Quiet and archive its schedules? Type UNINSTALL: '
+    read -r answer
+    [ "$answer" = UNINSTALL ] || exit 1
+    action=remove ;;
   recovery)
     printf 'Stop the service and archive the installation? Type ARCHIVE: '
     read -r answer

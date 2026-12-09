@@ -1,6 +1,6 @@
 # System daemon alpha
 
-The five-minute trial worked in Little Arc on macOS 14.5. Access returned immediately after Ctrl-C. The installed service uses the same mappings and file replacement strategy. Its launchd lifecycle, automatic expiry, recovery and behavior after a real reboot still require native verification. Start on an isolated Apple Silicon Mac or VM with console administrator access. Read recovery instructions first.
+The five-minute trial worked in Little Arc on macOS 14.5. Access returned immediately after Ctrl-C. The preceding system build completed a manual Instagram session, removed its managed entries at expiry and uninstalled on Sonoma 14.5. This release still needs native validation of the clock, maintenance workflows and reboot behavior. Start on an isolated Apple Silicon Mac or VM with console administrator access. Read recovery instructions first.
 
 ## Install and verify
 
@@ -45,12 +45,26 @@ Expect no verified names, restored browsing, an empty diff and successful deleti
 - The root daemon validates the local socket peer against the UID recorded at install. Anyone running as that user can create restrictions. Entries affect all users. Administrative ownership is retained.
 - Instagram and YouTube apex rules also cover www and m. YouTube includes youtu.be. Other names are exact. List additional names individually. No PF, DNS reconfiguration, wildcard matching, cache flush, packet capture or remote telemetry. Encrypted DNS, cached connections, unlisted hosts, proxies and IP access may bypass these rules. Unspecified addresses can reach local listeners on some systems.
 - HEALTHY verifies the managed hosts records only. A read checks the file without changing it. Every five seconds and at startup the daemon reconciles one union. It stages a copy, verifies content and basic metadata, then renames it. A foreign writer can race the last check. Conflicting aliases and ambiguous records stop replacement. The limit is 4096 expanded names and 4 MiB total file size.
-- The SQLite snapshot commits first. Exit 7 on a mutation means the policy was saved, possibly locked, but file verification failed. The daemon retries. Inspect `q doctor --json` before any retry. Old rules may persist during failures. Deadlines currently use wall time. A clock change can affect them. Root can ultimately remove Quiet.
+- The SQLite snapshot commits first. Exit 7 on a mutation means the policy was saved, possibly locked, but file verification failed. The daemon retries. Inspect `q doctor --json` before any retry. Old rules may persist during failures. System mode uses the boot clock described below. Root can ultimately remove Quiet.
 - Files live under /private/var/db/quiet with bin, a private state directory and quiet.sock. The service definition is /Library/LaunchDaemons/local.quiet.daemon.plist. Hosts records end with a reserved comment, # quiet-managed-v1. No shared firewall state is touched.
+
+## Updates
+
+Run `make update` as the installing user. It verifies the build, stages the new binaries and checks locks twice, including once after launchd stops. A schedule that becomes active before the second check cancels the update. The database and authorized UID stay in place. A changed LaunchDaemon definition requires a separate migration. The installer asks about PATH after success if the link is missing. An existing link follows the new release.
+
+A failed startup check triggers an attempt to restore the previous binaries and restart the service. No database rollback is performed. If killed midway, inspect the root-only state/release.* staging directory and service before retrying. If the maintenance guard survives a crash, first verify no installation, update or removal is running. An administrator can then use `sudo rmdir /private/var/run/local.quiet.maintenance` to clear the empty guard. Reboot also normally clears transient run data.
+
+Permanent sessions prevent routine updates and uninstall until a delayed change takes effect. For example, `quietly request-change social --disable` begins the 48-hour wait. For a temporary block, wait for expiry or an inactive window. There is no force flag.
+
+## Clock behavior
+
+The system daemon and offline administrative checks share a persistent SQLite anchor for the macOS boot UUID and CLOCK_MONOTONIC_RAW. Sleep counts toward elapsed time. Wall-clock changes during a boot do not advance or rewind timers, weekly policy time or pending changes, even across daemon restarts. A difference over five seconds is shown in status. If the clock source fails the command fails closed. Preview uses wall time.
+
+A new boot establishes a fresh wall-time reference. A deliberately incorrect clock across reboot can still change the result. This release does not use trusted external time. Initial installation or upgrade from a build without an anchor also trusts the current time.
 
 ## Removal
 
-Run `make uninstall` from the checkout. It checks for active locks before stopping the service and again while holding the daemon lock. Active sessions prevent normal removal. A successful removal archives the installation under a new root-only /private/var/db/quiet-archive.* directory. Reinstallation over an existing installation is refused.
+Run `make uninstall` from the checkout and type UNINSTALL. The user-level link is removed only when it still targets Quiet. The shared ~/.local/bin PATH entry is retained. It checks for active locks before stopping the service and again while holding the daemon lock. Active sessions prevent normal removal. A successful removal archives the installation under a new root-only /private/var/db/quiet-archive.* directory. Reinstallation over an existing installation is refused.
 
 ## Administrative recovery
 

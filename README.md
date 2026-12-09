@@ -1,10 +1,51 @@
 # Quiet
 
-Quiet is a macOS website blocker under development. [System mode](docs/SYSTEM.md) runs a privileged LaunchDaemon and manages exact hosts entries. It is an experimental opt-in installation. The ordinary development CLI defaults to a separate preview. Add `--system` to target the installed daemon. The [standalone trial](docs/HOSTS-TRIAL.md) is only for machines without the service.
+A local website blocker for Apple Silicon Macs running Sonoma 14 or newer. The installed command is **quietly**. The development command **quiet** still opens the isolated preview unless you pass `--system`.
 
-## Supported target
+## Start here
 
-Apple Silicon MacBooks running macOS 14 Sonoma or newer. Run `make verify-macos` in a native arm64 terminal to check the build, deployment metadata, race tests and daemon restart. Compatibility is pending native validation. See the [release matrix](docs/MAC-VALIDATION.md).
+Read [system scope and recovery](docs/SYSTEM.md) first. Use a trusted checkout and a native terminal with Go 1.24+, CGO and the Xcode Command Line Tools. Run make as your daily user.
+
+```sh
+make install
+```
+
+Answer **yes** to add `quietly` to your PATH. The installer creates a user-owned link to the root-owned program. If needed it offers to append ~/.local/bin to PATH in your zsh or Bash profile. Open a new terminal or run `export PATH="$PATH:$HOME/.local/bin"` in the current one. If you decline, use `/private/var/db/quiet/bin/quietly`. For other shells add ~/.local/bin manually. Existing commands are never overwritten.
+
+### Set up a week
+
+```sh
+quietly create afternoons youtube.com --days daily --from 2pm --to 4pm --enable
+quietly create work instagram.com --days weekdays --from 10am --to 1pm --enable
+quietly
+```
+
+These examples immediately enable the schedules and lock any window already underway. Omit `--enable` to review first. Run `quietly enable work` when ready. Times use the Mac's time zone at creation. Supply `--timezone America/Sao_Paulo` to pin it explicitly. Use daily, weekdays, weekends, mon-fri or mon,wed,fri. The start is inclusive and the end exclusive. Overnight windows belong to the starting day. The daemon evaluates the union every five seconds.
+
+```sh
+quietly schedule list work
+quietly schedule add work --days weekdays --from 14:00 --to 16:00
+quietly schedule set work 2 --days mon,wed,fri --from 2:30pm --to 4pm
+quietly schedule remove work 2
+quietly show work
+```
+
+Only unlocked sessions can be edited. Numbers are one-based and can change after removal. Replace the last window using set. Omitted days default to daily. Avoid recurring windows covering the entire week because they never become editable.
+
+### Start a timer
+
+```sh
+quietly create focus reddit.com youtube.com --manual --enable
+quietly start focus --duration 90m
+quietly extend focus --duration 30m
+quietly doctor
+```
+
+Use `quietly status --json` for scripts or `NO_COLOR=1 quietly` for plain text. Run `quietly completion --help` for shell completions. Status displays the next change in each schedule's pinned zone. Doctor lists verified hosts records. Browser coverage depends on name resolution and existing connections.
+
+### Maintenance
+
+Use `make update` from a reviewed new checkout. **Do not uninstall to upgrade.** The updater refuses active or pending locks, including permanent sessions. It keeps the UID and session database in place and attempts rollback on startup failure. See [maintenance and clock limits](docs/SYSTEM.md#updates). Use `make uninstall` to archive an inactive installation. A fresh install starts empty.
 
 ## Try the preview
 
@@ -38,7 +79,7 @@ Use `schedule add NAME --days mon-fri --from 08:00 --to 10:00` while inactive. W
 
 ## Boundaries
 
-Both modes serialize mutations and persist SQLite snapshots. Preview uses user-owned state and never edits networking. System mode has a separate root-owned database and verifies the connecting UID. Clock hardening, migration tooling, audit history, import/export and schedule removal remain open. A recurring schedule covering the entire week may never become editable.
+Both modes serialize mutations and persist SQLite snapshots. Preview uses user-owned state and never edits networking. System mode has a separate root-owned database and verifies the connecting UID. Cross-reboot clock integrity, migration tooling, audit history and import/export remain open. A recurring schedule covering the entire week may never become editable.
 
 Stop the foreground daemon with Ctrl-C. All preview data lives in ~/.quiet-preview. Move that directory aside after stopping the daemon to archive it. No system recovery is necessary for preview.
 
