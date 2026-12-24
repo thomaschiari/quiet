@@ -34,4 +34,4 @@ Both modes serialize mutations and persist SQLite snapshots. Preview uses user-o
 
 Stop the foreground daemon with Ctrl-C. All preview data lives in ~/.quiet-preview. Move that directory aside after stopping the daemon to archive it. No system recovery is necessary for preview.
 
-Further reading includes the [product requirements](../PRD.md), [hosts engine decision](ADR-001.md) and [macOS validation notes](MAC-VALIDATION.md).
+Further reading includes the [roadmap](../ROADMAP.md), [hosts engine decision](ADR-001.md) and [macOS validation notes](MAC-VALIDATION.md).

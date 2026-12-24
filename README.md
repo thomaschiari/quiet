@@ -28,4 +28,4 @@ YouTube stays on the blocklist until the timer expires. For a recurring session,
 quietly create work reddit.com --days weekdays --from 10am --to 1pm --enable
 ```
 
-Quiet uses system-wide hosts entries for specific hostnames. [Schedules, permanent blocks and CLI commands](docs/USAGE.md) · [Updates, uninstall and recovery](docs/SYSTEM.md) · [Development preview](docs/DEVELOPMENT.md)
+Quiet uses system-wide hosts entries for specific hostnames. [Schedules, permanent blocks and CLI commands](docs/USAGE.md) · [Updates, uninstall and recovery](docs/SYSTEM.md) · [Development preview](docs/DEVELOPMENT.md) · [Roadmap](ROADMAP.md) · [MIT license](LICENSE)
