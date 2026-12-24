@@ -1,1 +1,11 @@
 /bin/
+
+# Local configuration and runtime data
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+*.log
+.DS_Store
