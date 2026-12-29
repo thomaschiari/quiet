@@ -20,6 +20,7 @@ type Backend interface {
 	Sync([]string, bool) ([]string, error)
 }
 type Reply struct {
+	DaemonPID         int
 	Now               time.Time
 	ClockProtected    bool
 	ClockSkewSeconds  int64

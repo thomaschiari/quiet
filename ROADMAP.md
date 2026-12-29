@@ -5,7 +5,7 @@ Ideas for future releases. Daily use and reproducible bug reports will guide the
 ## Reliability and recovery
 
 - Test active sessions across sleep, wake, daemon crashes and full reboots. Verify that each session expires on time and that shared domains stay blocked until the last applicable session ends.
-- Test administrative recovery after interrupted updates and damaged state. Verify that recovery preserves unrelated hosts entries.
+- Test native upgrades with permanent, recurring and manual locks, pending changes, interruption and failed restart. Verify that recovery preserves unrelated hosts entries. Evaluate signed release bundles and explicit state-format migrations.
 - Detect suspicious clock changes across reboots. Define a bounded recovery period so temporary blocks can still expire.
 - Keep a size-limited local audit log of session changes, enforcement failures and recovery actions. Exclude browsing activity.
 

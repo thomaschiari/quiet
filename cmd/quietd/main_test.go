@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/thomaschiari/quiet/internal/preview"
 	"strings"
+	"os"
 	"testing"
 	"time"
 )
@@ -20,7 +21,7 @@ func TestProtocol(t *testing.T) {
 		var b bytes.Buffer
 		exchange(strings.NewReader(body), &b, s)
 		var r preview.Reply
-		if json.Unmarshal(b.Bytes(), &r) != nil || r.Code != code || r.Engine != "UNAVAILABLE" {
+		if json.Unmarshal(b.Bytes(), &r) != nil || r.Code != code || r.Engine != "UNAVAILABLE" || r.DaemonPID != os.Getpid() {
 			t.Fatal(b.String())
 		}
 	}

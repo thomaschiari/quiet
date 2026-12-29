@@ -68,6 +68,21 @@ func main() {
 	schedule := &cobra.Command{Use: "schedule", Short: "List, add, replace or remove recurring windows"}
 	root.AddCommand(schedule)
 	code := 0
+	// Used only by the privileged updater, executed as the installing user.
+	// Query status instead of doctor: resolver probes are not daemon health.
+	root.AddCommand(&cobra.Command{
+		Use: "maintenance-health PID", Hidden: true, Args: cobra.ExactArgs(1),
+		Run: func(_ *cobra.Command, args []string) {
+			pid, err := strconv.Atoi(args[0])
+			if err != nil || pid <= 1 || !system {
+				code = 2
+				return
+			}
+			if !healthyDaemon(call(policy.Request{Op: "status"}, true), pid) {
+				code = 7
+			}
+		},
+	})
 	for _, op := range strings.Fields("create enable disable delete add remove start extend list status show doctor domains request-change cancel-change pending schedule-create schedule-add schedule-list schedule-set schedule-remove") {
 		var r policy.Request
 		r.Op = op

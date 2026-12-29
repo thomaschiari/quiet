@@ -1,5 +1,6 @@
 #!/bin/sh
-# Swap only application files. Never move, restore or initialize quiet.db.
+# Same-schema update only. Keep launchd loaded and hosts rules in place.
+# Never move, restore, initialize or replace quiet.db or the clock anchor.
 set -eu
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
@@ -8,6 +9,8 @@ state=$root/state
 plist=/Library/LaunchDaemons/local.quiet.daemon.plist
 service=system/local.quiet.daemon
 guard=/private/var/run/local.quiet.maintenance
+stage=$state/update-staged
+marker=.quiet-update-candidate
 fail() { echo "$*" >&2; exit 1; }
 [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] && [ "$(id -u)" = 0 ] || fail "Use make update on Apple Silicon"
 [ -f "$state/uid" ] && [ "$(cat "$state/uid")" = "${SUDO_UID:-}" ] || fail "Run make update as the original installer"
@@ -16,51 +19,82 @@ cmp -s "$plist" deploy/local.quiet.daemon.plist || fail "Service definition chan
 launchctl print "$service" >/dev/null || fail "Existing service unavailable"
 umask 077
 mkdir "$guard" || fail "Another maintenance operation is in progress"
-stage=
-stopped=no
-complete=no
+owned=no
+# The marker moves with the candidate bundle in the atomic exchange. Unlike
+# a shell flag set after the syscall, it also detects interruption at that boundary.
 finish() {
   rc=$?
   trap - EXIT HUP INT TERM
   set +e
-  if [ "$stopped" = yes ] && [ "$complete" = no ]; then
-    echo "Restoring the previous release. Session data is unchanged." >&2
-    launchctl bootout "$service" 2>/dev/null
-    if [ -d "$stage/old" ]; then
-      if [ -d "$root/bin" ]; then mv "$root/bin" "$stage/failed"; fi
-      mv "$stage/old" "$root/bin"
+  keep=no
+  if [ "$owned" = yes ] && [ -f "$root/bin/$marker" ]; then
+    echo "Restoring the previous release. Session data is retained." >&2
+    if "$stage/helper" update-swap; then
+      mv -f "$stage/old-remove" "$state/remove.sh" || keep=yes
+      if launchctl kickstart -k "$service" >/dev/null 2>&1; then
+        restored=no
+        for n in 1 2 3 4 5 6 7 8; do
+          if sudo -u "#$SUDO_UID" "$root/bin/quietly" status >/dev/null 2>&1; then
+            restored=yes
+            break
+          fi
+          sleep 1
+        done
+        if [ "$restored" != yes ]; then keep=yes; fi
+      else
+        keep=yes
+      fi
+    else
+      keep=yes
     fi
-    if [ -f "$stage/old-remove" ]; then mv "$stage/old-remove" "$state/remove.sh"; fi
-    launchctl bootstrap system "$plist" || echo "Check launchd and docs/SYSTEM.md" >&2
   fi
-  if [ -n "$stage" ] && [ ! -d "$stage/old" ]; then rm -rf "$stage"; fi
+  if [ "$keep" = yes ]; then
+    echo "Rollback could not be verified. Recovery files retained in $stage; see docs/SYSTEM.md." >&2
+    rc=1
+  elif [ "$owned" = yes ]; then
+    rm -rf "$stage"
+  fi
   rmdir "$guard"
   exit "$rc"
 }
 trap finish EXIT
 trap 'exit 1' HUP INT TERM
-stage=$(mktemp -d "$state/release.XXXXXX")
-mkdir "$stage/new"
-chmod 755 "$stage/new"
+[ ! -e "$root/bin/$marker" ] && [ ! -L "$root/bin/$marker" ] || fail "An interrupted update needs inspection; see docs/SYSTEM.md"
+mkdir "$stage" || fail "An interrupted update needs inspection; see docs/SYSTEM.md"
+owned=yes
+mkdir "$stage/bin"
+chmod 755 "$stage/bin"
 for app in quiet quietly quietd quiet-admin; do
   lipo "bin/$app" -verify_arch arm64
-  install -o root -g wheel -m 755 "bin/$app" "$stage/new/$app"
+  install -o root -g wheel -m 755 "bin/$app" "$stage/bin/$app"
 done
+# A separate copy remains executable even after an exchange or rollback.
+install -o root -g wheel -m 700 "$stage/bin/quiet-admin" "$stage/helper"
 install -o root -g wheel -m 700 scripts/remove.sh "$stage/new-remove"
-"$stage/new/quiet-admin" check
-launchctl bootout "$service"
-stopped=yes
-"$stage/new/quiet-admin" offline
-mv "$root/bin" "$stage/old"
-mv "$stage/new" "$root/bin"
-mv "$state/remove.sh" "$stage/old-remove"
-mv "$stage/new-remove" "$state/remove.sh"
-launchctl bootstrap system "$plist"
+install -o root -g wheel -m 700 "$state/remove.sh" "$stage/old-remove"
+: > "$stage/bin/$marker"
+# Require healthy current enforcement and compatible state, NOT inactive locks.
+# The current daemon stays alive through preflight/staging.
+sudo -u "#$SUDO_UID" "$root/bin/quietly" status >/dev/null || fail "Current daemon is not healthy; inspect quietly doctor"
+"$stage/helper" update-check
+"$stage/helper" update-swap
+# Replace the maintenance script atomically while the guard excludes removal.
+mv -f "$stage/new-remove" "$state/remove.sh"
+# Do not bootout/bootstrap: KeepAlive remains registered and existing hosts
+# entries remain installed until the new daemon reconciles the same database.
+answer=$(launchctl kickstart -kp "$service") || fail "Unable to restart Quiet"
+case "$answer" in
+  "service spawned with pid: "*) pid=${answer#service spawned with pid: };;
+  *) pid=$answer;;
+esac
+case "$pid" in ''|*[!0-9]*) fail "Could not identify restarted daemon";; esac
+[ "$pid" -gt 1 ] || fail "Invalid restarted daemon PID"
 for n in 1 2 3 4 5 6 7 8; do
-  if sudo -u "#$SUDO_UID" "$root/bin/quietly" doctor >/dev/null 2>&1; then
-    complete=yes
-    echo "Updated Quiet. Existing sessions and schedules retained."
-    rm -rf "$stage"
+  if sudo -u "#$SUDO_UID" "$root/bin/quietly" maintenance-health "$pid" >/dev/null 2>&1; then
+    # Removing the live marker commits the release. Until then the previous
+    # complete executable bundle is available for an atomic rollback.
+    rm "$root/bin/$marker"
+    echo "Updated Quiet. Active sessions, timers and schedules retained."
     exit 0
   fi
   sleep 1

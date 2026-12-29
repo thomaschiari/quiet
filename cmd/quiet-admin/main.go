@@ -4,6 +4,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"runtime"
 	"syscall"
@@ -34,7 +35,11 @@ func run(op string) error {
 	}
 	syscall.Umask(0077)
 	h := hosts.NewSystemEngine()
-	if op != "check" {
+	if op == "update-swap" {
+		// Fixed root-only staging paths; never touch policy or hosts here.
+		return swapUpdateBundles()
+	}
+	if op != "check" && op != "update-check" {
 		lock, e := os.OpenFile(state+"/lock", os.O_CREATE|os.O_RDWR, 0600)
 		if e != nil {
 			return e
@@ -66,7 +71,7 @@ func run(op string) error {
 		defer s.Close()
 		return s.ProtectClock()
 	}
-	if op != "check" && op != "remove" && op != "offline" {
+	if op != "check" && op != "remove" && op != "offline" && op != "update-check" {
 		return errors.New("invalid operation")
 	}
 	s, e := preview.OpenExisting(database, time.Now)
@@ -74,40 +79,67 @@ func run(op string) error {
 		return e
 	}
 	defer s.Close()
-	if e = s.ProtectClock(); e != nil {
+	if op == "update-check" {
+		e = s.PrepareCompatibleUpdate()
+	} else {
+		e = s.ProtectClock()
+	}
+	if e != nil {
 		return e
 	}
 
 	r := s.Run(policy.Request{Op: "status"})
+	if e = validateMaintenance(op, r, os.Stderr); e != nil {
+		return e
+	}
+	switch op {
+	case "update-check":
+		// Validate candidate expansion and detect conflicting hosts records
+		// without rewriting the live file, even if the names differ from
+		// the currently installed version.
+		return h.CheckPlan(r.Desired)
+	case "remove":
+		return cleanHosts(h)
+	default:
+		return nil
+	}
+}
+
+func validateMaintenance(op string, r preview.Reply, w io.Writer) error {
 	if r.Code != 0 {
 		return errors.New(r.Error)
 	}
-
+	if !r.ClockProtected {
+		return errors.New("protected clock unavailable")
+	}
+	// Updates use the same compatible state and boot anchor. Active
+	// sessions are expected, not an error; removal checks remain below.
+	if op == "update-check" {
+		return nil
+	}
 	locked := false
 	for name, status := range r.States {
 		if status == "LOCKED" || status == "CHANGE_PENDING" {
 			locked = true
 			x := r.Sessions[name]
-			fmt.Fprintln(os.Stderr, name, status, x.Kind)
+			fmt.Fprintln(w, name, status, x.Kind)
 			if x.Kind == "manual" {
-				fmt.Fprintln(os.Stderr, "Until", x.Until.Local())
+				fmt.Fprintln(w, "Until", x.Until.Local())
 			}
 			if next, ok := x.NextChange(r.Now); ok {
-				fmt.Fprintln(os.Stderr, "Until", next)
+				fmt.Fprintln(w, "Until", next)
 			}
 			if x.Pending != nil {
-				fmt.Fprintln(os.Stderr, "Change due", x.Pending.Due.Local())
+				fmt.Fprintln(w, "Change due", x.Pending.Due.Local())
 			}
 		}
 	}
 	if locked {
-		return errors.New("active sessions prevent update or removal")
+		return errors.New("active sessions prevent removal")
 	}
-	if op == "remove" {
-		e = cleanHosts(h)
-	}
-	return e
+	return nil
 }
+
 func main() {
 	if len(os.Args) != 2 {
 		os.Exit(2)

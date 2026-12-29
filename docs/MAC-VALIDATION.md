@@ -17,6 +17,7 @@ Record a reachable baseline before testing a candidate. Repeat during enforcemen
 | Developer tools | Git, SSH, Docker, package installs, localhost and sign-in work | Pending |
 | Lifecycle | Sleep, kill, reboot, overlapping expiry, clock jump, interrupted apply | Pending |
 | Recovery | CLI and daemon unavailable, foreign rules and concurrent hosts edits survive | Pending |
+| Compatible update | Atomic bundle exchange, active locks and original deadlines, new recurring window, failed restart rollback, unchanged unrelated hosts entries | Native CI exchange and simulated control flow; installed Sonoma test pending |
 
 ## Before any privileged change
 

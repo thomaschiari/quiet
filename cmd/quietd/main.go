@@ -33,6 +33,7 @@ func exchange(in io.Reader, out io.Writer, s *preview.Store) {
 	if e == nil && len(data) <= 65536 && dec.Decode(&r) == nil && dec.Decode(new(any)) == io.EOF && r.Op != "" {
 		reply = s.Run(r)
 	}
+	reply.DaemonPID = os.Getpid()
 	json.NewEncoder(out).Encode(reply)
 }
 func main() {
