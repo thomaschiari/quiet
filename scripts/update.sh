@@ -28,6 +28,18 @@ finish() {
   set +e
   keep=no
   if [ "$owned" = yes ] && [ -f "$root/bin/$marker" ]; then
+    if [ -s "$stage/health.log" ]; then
+      echo "Last candidate health check:" >&2
+      cat "$stage/health.log" >&2
+    fi
+    if [ -s "$stage/startup.log" ]; then
+      echo "Candidate startup diagnostics:" >&2
+      cat "$stage/startup.log" >&2
+    else
+      echo "Candidate startup diagnostics unavailable; daemon may not have initialized." >&2
+    fi
+    echo "launchd candidate state:" >&2
+    launchctl print "$service" 2>/dev/null | awk '/^[[:space:]]*(state|pid|runs|last exit code|program) = / { print }' >&2
     echo "Restoring the previous release. Session data is retained." >&2
     if "$stage/helper" update-swap; then
       mv -f "$stage/old-remove" "$state/remove.sh" || keep=yes
@@ -82,15 +94,12 @@ sudo -u "#$SUDO_UID" "$root/bin/quietly" status >/dev/null || fail "Current daem
 mv -f "$stage/new-remove" "$state/remove.sh"
 # Do not bootout/bootstrap: KeepAlive remains registered and existing hosts
 # entries remain installed until the new daemon reconciles the same database.
-answer=$(launchctl kickstart -kp "$service") || fail "Unable to restart Quiet"
-case "$answer" in
-  "service spawned with pid: "*) pid=${answer#service spawned with pid: };;
-  *) pid=$answer;;
-esac
-case "$pid" in ''|*[!0-9]*) fail "Could not identify restarted daemon";; esac
-[ "$pid" -gt 1 ] || fail "Invalid restarted daemon PID"
-for n in 1 2 3 4 5 6 7 8; do
-  if sudo -u "#$SUDO_UID" "$root/bin/quietly" maintenance-health "$pid" >/dev/null 2>&1; then
+echo "Restarting Quiet and checking the candidate build..."
+launchctl kickstart -k "$service" || fail "Unable to restart Quiet"
+# The daemon may be relaunched by KeepAlive with another PID. Require the
+# freshly built CLI's embedded build identity, not just the first PID.
+for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+  if sudo -u "#$SUDO_UID" "$root/bin/quietly" maintenance-health >"$stage/health.log" 2>&1; then
     # Removing the live marker commits the release. Until then the previous
     # complete executable bundle is available for an atomic rollback.
     rm "$root/bin/$marker"

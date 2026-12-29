@@ -5,7 +5,7 @@
 set -eu
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-for scenario in healthy permanent pending manual activating expired preflight incompatible swap_failed restart_failed stale_pid failed rollback_failed interrupted existing_stage; do
+for scenario in healthy permanent pending manual activating expired preflight incompatible swap_failed restart_failed stale_build delayed_candidate failed rollback_failed interrupted existing_stage; do
   (
   export scenario
   dir=$tmp/$scenario
@@ -69,12 +69,13 @@ case "${0##*/}" in
     echo "$1 ${2:-}" >> actions
     case "$1/${2:-}" in
       print/*) :;;
-      kickstart/-kp)
-        [ "$(cat root/bin/quietd)" = new ]
-        [ "$scenario" != restart_failed ] || exit 1
-        echo "service spawned with pid: 4242";;
       kickstart/-k)
-        [ "$(cat root/bin/quietd)" = old ];;
+        if [ "$(cat root/bin/quietd)" = new ]; then
+          [ "$scenario" != restart_failed ] || exit 1
+          echo "simulated candidate startup information" > root/state/update-staged/startup.log
+        else
+          [ "$(cat root/bin/quietd)" = old ]
+        fi;;
       *) exit 1;;
     esac;;
   sudo)
@@ -86,9 +87,15 @@ case "${0##*/}" in
         [ "$scenario" != preflight ];;
       maintenance-health)
         echo health >> actions
-        [ "$5" = 4242 ]
+        [ "$#" = 4 ]
         [ "$(cat root/bin/quietd)" = new ]
-        case "$scenario" in stale_pid|failed|rollback_failed) exit 1;; esac;;
+        case "$scenario" in
+          stale_build|failed|rollback_failed) echo "simulated health failure" >&2; exit 1;;
+          delayed_candidate)
+            if [ "$(grep -c '^health$' actions)" -lt 3 ]; then
+              echo "candidate not ready" >&2; exit 1
+            fi;;
+        esac;;
       *) exit 1;;
     esac;;
   lipo|sleep) :;;
@@ -97,21 +104,26 @@ MOCK
   chmod +x mock/command
   for tool in id uname launchctl sudo lipo sleep; do ln -s command "mock/$tool"; done
   rc=0
-  sh test || rc=$?
+  sh test >result 2>&1 || rc=$?
+  cat result
   cmp -s root/state/quiet.db original.db
   cmp -s hosts original.hosts
   test "$(cat root/state/uid)" = 501
   test ! -e guard
   if grep -Eq '^(bootout|bootstrap)' actions; then exit 1; fi
   case "$scenario" in
-    healthy|permanent|pending|manual|activating|expired)
+    healthy|permanent|pending|manual|activating|expired|delayed_candidate)
       test "$rc" = 0
       test "$(cat root/bin/quietd)" = new
       test "$(cat root/state/remove.sh)" = new
       test ! -e root/bin/.quiet-update-candidate
       test ! -e root/state/update-staged
       test "$(grep -c '^swap$' actions)" = 1
-      test "$(grep -c '^health$' actions)" = 1;;
+      if [ "$scenario" = delayed_candidate ]; then
+        test "$(grep -c '^health$' actions)" = 3
+      else
+        test "$(grep -c '^health$' actions)" = 1
+      fi;;
     rollback_failed)
       test "$rc" != 0
       test "$(cat root/bin/quietd)" = new
@@ -130,7 +142,11 @@ MOCK
       case "$scenario" in
         preflight|incompatible|swap_failed) ! grep -q '^kickstart' actions;;
         *) test "$(grep -c '^swap$' actions)" = 2
-           grep -q '^kickstart -k$' actions;;
+           grep -q '^kickstart -k$' actions
+           case "$scenario" in stale_build|failed)
+             grep -q "simulated health failure" result
+             grep -q "simulated candidate startup information" result;;
+           esac;;
       esac;;
   esac
   echo "Update case passed: $scenario"

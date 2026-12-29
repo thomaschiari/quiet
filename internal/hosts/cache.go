@@ -1,11 +1,13 @@
 package hosts
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os/exec"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -21,7 +23,19 @@ func flushSystemDNS() error {
 	return flushDNSCommands(ctx, func(ctx context.Context, path string, args ...string) error {
 		cmd := exec.CommandContext(ctx, path, args...)
 		cmd.Env = []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin"}
-		return cmd.Run()
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		if err := cmd.Run(); err != nil {
+			detail := strings.TrimSpace(stderr.String())
+			if len(detail) > 1024 {
+				detail = detail[:1024]
+			}
+			if detail != "" {
+				return fmt.Errorf("%w: %s", err, detail)
+			}
+			return err
+		}
+		return nil
 	})
 }
 

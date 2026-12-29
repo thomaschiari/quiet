@@ -16,11 +16,17 @@ import (
 const SystemDir = "/private/var/db/quiet"
 const SystemSocket = SystemDir + "/quiet.sock"
 
+// BuildID is injected into every binary by make build. Keep the identity
+// independent of the executable's on-disk path: a running old daemon can
+// survive an atomic directory exchange, and launchd may retry with a new PID.
+var BuildID = ""
+
 type Backend interface {
 	Sync([]string, bool) ([]string, error)
 }
 type Reply struct {
 	DaemonPID         int
+	DaemonBuildID     string
 	Now               time.Time
 	ClockProtected    bool
 	ClockSkewSeconds  int64

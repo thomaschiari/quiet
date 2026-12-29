@@ -21,7 +21,7 @@ func TestProtocol(t *testing.T) {
 		var b bytes.Buffer
 		exchange(strings.NewReader(body), &b, s)
 		var r preview.Reply
-		if json.Unmarshal(b.Bytes(), &r) != nil || r.Code != code || r.Engine != "UNAVAILABLE" || r.DaemonPID != os.Getpid() {
+		if json.Unmarshal(b.Bytes(), &r) != nil || r.Code != code || r.Engine != "UNAVAILABLE" || r.DaemonPID != os.Getpid() || r.DaemonBuildID != preview.BuildID {
 			t.Fatal(b.String())
 		}
 	}
