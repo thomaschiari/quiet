@@ -25,10 +25,10 @@ func TestManagedRecords(t *testing.T) {
 		return b
 	}
 	write(base)
-	h := Engine{path}
+	h := Engine{Path: path}
 	domains := []string{"youtube.com", "instagram.com", "www.instagram.com"}
 	names, e := h.Sync(domains, true)
-	if e != nil || len(names) != 7 {
+	if e != nil || len(names) != 23 {
 		t.Fatal(names, e)
 	}
 	orig := read()
@@ -55,6 +55,32 @@ func TestManagedRecords(t *testing.T) {
 	for _, d := range []string{"*.com", "a.com\n::1 bad", "127.0.0.1", "-a.org", "a.org #comment"} {
 		if _, e := Names([]string{d}); e == nil {
 			t.Fatal(d)
+		}
+	}
+}
+
+func TestCommonSubdomains(t *testing.T) {
+	input := []string{"example.com", "www.example.com", "specific.example.net", "example.co.uk", "co.uk", "github.io", "project.github.io", "youtube.com"}
+	got, err := Names(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func(name string) bool {
+		for _, n := range got {
+			if n == name {
+				return true
+			}
+		}
+		return false
+	}
+	for _, name := range []string{"example.com", "www.example.com", "m.example.com", "app.example.com", "api.example.com", "about.example.com", "specific.example.net", "www.example.co.uk", "co.uk", "github.io", "www.project.github.io", "youtu.be"} {
+		if !has(name) {
+			t.Errorf("missing %s", name)
+		}
+	}
+	for _, name := range []string{"www.www.example.com", "example.net", "www.specific.example.net", "www.co.uk", "www.github.io", "other.github.io", "www.youtu.be"} {
+		if has(name) {
+			t.Errorf("unexpected %s", name)
 		}
 	}
 }

@@ -17,6 +17,7 @@ Ideas for future releases. Daily use and reproducible bug reports will guide the
 
 ## Blocking coverage
 
-- Measure behavior with encrypted DNS, VPNs, HTTP/3, cached pages and existing connections. Include unrelated sites and development tools as controls.
-- If tests expose gaps, evaluate DNS filtering, a dedicated Packet Filter anchor or Apple Network Extension. Check macOS compatibility and the impact of blocking shared CDN addresses.
+- Validate cache invalidation and hostname expansion on Sonoma and newer. Measure remaining gaps with encrypted DNS, VPNs, HTTP/3, cached pages and existing connections. Include unrelated sites and development tools as controls.
+- Prototype request-level browser enforcement and evaluate Apple Network Extension for existing flows. See [enforcement research](docs/ENFORCEMENT.md). Avoid shared CDN IP blocking and global connection resets.
+- Evaluate opt-in additional hostname discovery, without sending private blocklists to a third party by default. DNS does not expose a complete subdomain inventory.
 - Explore URL-path blocking for cases such as YouTube Shorts while regular videos remain accessible. Investigate a companion browser extension and Apple’s URL filtering APIs, including coverage in Little Arc.

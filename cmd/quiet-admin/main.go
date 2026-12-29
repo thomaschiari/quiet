@@ -17,12 +17,23 @@ import (
 const state = preview.SystemDir + "/state"
 const database = state + "/quiet.db"
 
+// A failed cache invalidation must not make verified administrative cleanup
+// impossible. The hosts entries are already gone; report the cache warning.
+func cleanHosts(h *hosts.Engine) error {
+	names, err := h.Sync(nil, true)
+	if err != nil && names != nil && len(names) == 0 {
+		fmt.Fprintln(os.Stderr, "Quiet hosts entries removed; warning:", err)
+		return nil
+	}
+	return err
+}
+
 func run(op string) error {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" || os.Geteuid() != 0 {
 		return errors.New("requires Apple Silicon macOS administrator")
 	}
 	syscall.Umask(0077)
-	h := hosts.Engine{Path: hosts.Path}
+	h := hosts.NewSystemEngine()
 	if op != "check" {
 		lock, e := os.OpenFile(state+"/lock", os.O_CREATE|os.O_RDWR, 0600)
 		if e != nil {
@@ -39,8 +50,7 @@ func run(op string) error {
 		if _, e := fmt.Scanln(&a, &b); e != nil || a != "RECOVER" || b != "QUIET" {
 			return errors.New("cancelled")
 		}
-		_, e := h.Sync(nil, true)
-		return e
+		return cleanHosts(h)
 	}
 	if op == "init" {
 		if _, e := h.Sync(nil, false); e != nil {
@@ -94,7 +104,7 @@ func run(op string) error {
 		return errors.New("active sessions prevent update or removal")
 	}
 	if op == "remove" {
-		_, e = h.Sync(nil, true)
+		e = cleanHosts(h)
 	}
 	return e
 }

@@ -131,7 +131,7 @@ func render(w, errw io.Writer, out preview.Reply, r policy.Request, system bool,
 	health := "Preview · no network changes"
 	tint := "33"
 	if system {
-		health = fmt.Sprintf("Hosts %s · %d verified", strings.ToLower(out.Engine), len(out.Verified))
+		health = fmt.Sprintf("Hosts file %s · %d verified", strings.ToLower(out.Engine), len(out.Verified))
 		tint = "32"
 		if out.Engine != "HEALTHY" {
 			tint = "31"
@@ -143,8 +143,41 @@ func render(w, errw io.Writer, out preview.Reply, r policy.Request, system bool,
 	}
 	if r.Op == "doctor" {
 		fmt.Fprintf(w, "  Daemon running · clock protection %s\n", map[bool]string{true: "on", false: "off"}[out.ClockProtected])
-		if len(out.Verified) > 0 {
-			fmt.Fprintln(w, "  "+strings.Join(out.Verified, ", "))
+		if system {
+			fmt.Fprintf(w, "  Configured active domains: %d · verified hostnames: %d\n", len(out.Desired), len(out.Verified))
+			if len(out.Desired) > 0 {
+				fmt.Fprintln(w, "    Configured: "+strings.Join(out.Desired, ", "))
+			}
+			if len(out.Verified) > 0 {
+				fmt.Fprintln(w, "    Hosts file: "+strings.Join(out.Verified, ", "))
+			}
+			switch out.DNSCacheStatus {
+			case "FLUSHED":
+				fmt.Fprintf(w, "  System DNS cache: last flush succeeded (%s)\n", out.DNSCacheFlushedAt.Local().Format("2006-01-02 15:04:05 MST"))
+			case "FAILED":
+				fmt.Fprintln(w, "  System DNS cache: flush failed; daemon will retry")
+			case "PENDING":
+				fmt.Fprintln(w, "  System DNS cache: flush pending")
+			default:
+				fmt.Fprintln(w, "  System DNS cache: status unavailable")
+			}
+			if report := out.Resolver; report != nil && report.Checked > 0 {
+				fmt.Fprintf(w, "  Local resolver: %d/%d returned only blocking addresses\n", report.Sinkholed, report.Checked)
+				if len(report.Unexpected) > 0 {
+					fmt.Fprintln(w, "    Non-blocking addresses: "+strings.Join(report.Unexpected, ", "))
+				}
+				if len(report.Inconclusive) > 0 {
+					fmt.Fprintln(w, "    Inconclusive: "+strings.Join(report.Inconclusive, ", "))
+				}
+				if report.Skipped > 0 {
+					fmt.Fprintf(w, "    %d additional hostnames not tested (probe limit)\n", report.Skipped)
+				}
+			} else if len(out.Desired) == 0 && out.Engine == "HEALTHY" {
+				fmt.Fprintln(w, "  Local resolver: no active hostnames to test")
+			} else {
+				fmt.Fprintln(w, "  Local resolver: not checked")
+			}
+			fmt.Fprintln(w, "  Browser connections, caches and unlisted subdomains are not verified.")
 		}
 	}
 	names := []string{}
