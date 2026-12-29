@@ -29,7 +29,11 @@ quietly extend focus --duration 30m
 quietly doctor
 ```
 
-Use `quietly status --json` for scripts or `NO_COLOR=1 quietly` for plain text. Run `quietly completion --help` for shell completions. Status displays the next change in each schedule's pinned zone. Doctor lists verified hosts records. Browser coverage depends on name resolution and existing connections.
+Use `quietly status --json` for scripts or `NO_COLOR=1 quietly` for plain text. Run `quietly completion --help` for shell completions. Status displays the next change in each schedule's pinned zone. Doctor reports configured domains, expanded and verified hosts records, the last system DNS cache flush, and a bounded local resolver check. It cannot prove browser coverage or terminate connections already open.
+
+## Domain coverage
+
+Adding a registrable domain includes common hostnames such as www, m, app, web and api without needing to list them individually. Additional subdomains can be listed explicitly. Automatic expansion is best-effort; it does not discover every hostname or block URL paths. See [system scope](SYSTEM.md#scope-and-failure-behavior).
 
 ## Maintenance
 

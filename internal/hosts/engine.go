@@ -9,6 +9,9 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 const Path = "/private/etc/hosts"
@@ -28,8 +31,13 @@ func valid(name string) bool {
 	return true
 }
 
-// Names expands only the two explicitly documented service lists. Every
-// other input is exact. No DNS lookups or shared address blocking.
+// Common hostnames are included even when they do not currently resolve.
+// DNS does not provide a general inventory of subdomains. Do not send
+// private blocklists to a discovery service or depend on network availability.
+var commonPrefixes = []string{"www", "m", "mobile", "app", "web", "api", "login", "accounts", "auth", "about"}
+
+// Names expands registrable domains, keeps explicitly supplied subdomains
+// exact, and preserves the known YouTube alias. No shared IP blocking.
 func Names(domains []string) ([]string, error) {
 	set := map[string]bool{}
 	for _, d := range domains {
@@ -37,17 +45,19 @@ func Names(domains []string) ([]string, error) {
 			return nil, errors.New("invalid hosts name")
 		}
 		set[d] = true
-		switch d {
-		case "instagram.com", "youtube.com":
-			set["www."+d] = true
-			set["m."+d] = true
-			if d == "youtube.com" {
-				set["youtu.be"] = true
+		if root, err := publicsuffix.EffectiveTLDPlusOne(d); err == nil && root == d {
+			for _, prefix := range commonPrefixes {
+				if candidate := prefix + "." + d; valid(candidate) {
+					set[candidate] = true
+				}
 			}
 		}
-	}
-	if len(set) > 4096 {
-		return nil, errors.New("hosts policy exceeds 4096 names")
+		if d == "youtube.com" {
+			set["youtu.be"] = true
+		}
+		if len(set) > 4096 {
+			return nil, errors.New("hosts policy exceeds 4096 names")
+		}
 	}
 	out := make([]string, 0, len(set))
 	for n := range set {
@@ -96,17 +106,53 @@ func render(before []byte, names []string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-type Engine struct{ Path string }
+// Engine is used serially under the Store mutex (or by the offline admin).
+type Engine struct {
+	Path         string
+	flushDNS     func() error
+	flushPending bool
+	cacheError   string
+	lastFlush    time.Time
+}
 
-func (h Engine) Sync(domains []string, apply bool) ([]string, error) {
+func NewSystemEngine() *Engine {
+	// Flush once at startup even if the file already matches: a previous
+	// daemon could have stopped after writing hosts but before flushing.
+	return &Engine{Path: Path, flushDNS: flushSystemDNS, flushPending: true}
+}
+
+// DNSCacheStatus reports the last flush attempt, not the state of every
+// browser cache. A failed attempt remains pending for the next apply.
+func (h *Engine) DNSCacheStatus() (state, detail string, last time.Time) {
+	switch {
+	case h.flushDNS == nil:
+		return "NOT_CONFIGURED", "", time.Time{}
+	case h.cacheError != "":
+		return "FAILED", h.cacheError, h.lastFlush
+	case h.flushPending:
+		return "PENDING", "", h.lastFlush
+	default:
+		return "FLUSHED", "", h.lastFlush
+	}
+}
+
+func (h *Engine) Sync(domains []string, apply bool) ([]string, error) {
 	names, e := Names(domains)
 	if e != nil {
 		return nil, e
 	}
 	edit := func(b []byte) ([]byte, error) { return render(b, names) }
 	if apply {
-		if e = Rewrite(h.Path, edit); e != nil {
+		changed := false
+		if e = Rewrite(h.Path, func(b []byte) ([]byte, error) {
+			after, err := edit(b)
+			changed = err == nil && !bytes.Equal(b, after)
+			return after, err
+		}); e != nil {
 			return nil, e
+		}
+		if changed && h.flushDNS != nil {
+			h.flushPending = true
 		}
 	}
 	_, data, e := Read(h.Path)
@@ -119,6 +165,18 @@ func (h Engine) Sync(domains []string, apply bool) ([]string, error) {
 	}
 	if !bytes.Equal(expected, data) {
 		return nil, errors.New("hosts entries differ from desired policy")
+	}
+	if apply && h.flushPending {
+		if e = h.flushDNS(); e != nil {
+			h.cacheError = e.Error()
+		} else {
+			h.flushPending = false
+			h.cacheError = ""
+			h.lastFlush = time.Now().UTC()
+		}
+	}
+	if h.cacheError != "" {
+		return names, fmt.Errorf("hosts verified; DNS cache flush failed: %s", h.cacheError)
 	}
 	return names, nil
 }

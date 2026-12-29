@@ -39,7 +39,7 @@ func TestSystemLifecycle(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	engine := hosts.Engine{Path: path}
+	engine := &hosts.Engine{Path: path}
 	s.Attach(engine)
 	run := func(r policy.Request) Reply {
 		t.Helper()
@@ -77,12 +77,12 @@ func TestSystemLifecycle(t *testing.T) {
 	}
 	defer s.Close()
 	s.Attach(engine)
-	if len(run(policy.Request{Op: "tick"}).Verified) != 5 {
+	if len(run(policy.Request{Op: "tick"}).Verified) != 33 {
 		t.Fatal("restart")
 	}
 	now = now.Add(5 * time.Minute)
 	v = run(policy.Request{Op: "tick"})
-	if len(v.Verified) != 4 || bytes.Contains(read(), []byte("first.example")) || !bytes.Contains(read(), []byte("www.instagram.com")) {
+	if len(v.Verified) != 22 || bytes.Contains(read(), []byte("first.example")) || !bytes.Contains(read(), []byte("www.instagram.com")) {
 		t.Fatal(v)
 	}
 	now = now.Add(5 * time.Minute)

@@ -88,7 +88,7 @@ func main() {
 			log.Fatal(e)
 		}
 		sock = preview.SystemSocket
-		s.Attach(hosts.Engine{Path: hosts.Path})
+		s.Attach(hosts.NewSystemEngine())
 		if r := s.Run(policy.Request{Op: "tick"}); r.Code != 0 {
 			log.Print(r.Error)
 		}

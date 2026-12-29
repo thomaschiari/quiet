@@ -155,6 +155,9 @@ func main() {
 				r.Domains = []string{remove}
 			}
 			out := call(r, system)
+			if system && op == "doctor" {
+				diagnose(&out)
+			}
 			code = out.Code
 			if machine {
 				json.NewEncoder(os.Stdout).Encode(out)

@@ -20,17 +20,32 @@ type Backend interface {
 	Sync([]string, bool) ([]string, error)
 }
 type Reply struct {
-	Now              time.Time
-	ClockProtected   bool
-	ClockSkewSeconds int64
-	Verified         []string
-	Code             int
-	Error            string
-	Engine           string
-	Sessions         policy.State
-	States           map[string]string
-	Desired          []string
+	Now               time.Time
+	ClockProtected    bool
+	ClockSkewSeconds  int64
+	Verified          []string
+	DNSCacheStatus    string
+	DNSCacheError     string
+	DNSCacheFlushedAt time.Time
+	Resolver          *ResolverReport `json:",omitempty"`
+	Code              int
+	Error             string
+	Engine            string
+	Sessions          policy.State
+	States            map[string]string
+	Desired           []string
 }
+
+// ResolverReport is filled by the CLI on doctor requests. It tests the
+// local resolver only, not browser or network reachability.
+type ResolverReport struct {
+	Checked      int
+	Sinkholed    int
+	Unexpected   []string
+	Inconclusive []string
+	Skipped      int
+}
+
 type Store struct {
 	guarded func() (time.Time, error)
 	backend Backend
@@ -136,6 +151,11 @@ func (s *Store) Run(r policy.Request) Reply {
 	// intent if a write failed or the process exited between phases.
 	if s.backend != nil {
 		out.Verified, e = s.backend.Sync(out.Desired, mutation || r.Op == "tick")
+		if b, ok := s.backend.(interface {
+			DNSCacheStatus() (string, string, time.Time)
+		}); ok {
+			out.DNSCacheStatus, out.DNSCacheError, out.DNSCacheFlushedAt = b.DNSCacheStatus()
+		}
 		out.Engine = "HEALTHY"
 		if e != nil {
 			out.Engine = "DEGRADED"
