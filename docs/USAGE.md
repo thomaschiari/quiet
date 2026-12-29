@@ -37,7 +37,7 @@ Adding a registrable domain includes common hostnames such as www, m, app, web a
 
 ## Maintenance
 
-Use `make update` from a reviewed new checkout. **Do not uninstall to upgrade.** The updater refuses active or pending locks, including permanent sessions. It keeps the UID and session database in place and attempts rollback on startup failure. See [maintenance and clock limits](SYSTEM.md#updates). Use `make uninstall` to archive an inactive installation. A fresh install starts empty.
+Use `make update` from a reviewed new checkout. **Do not uninstall to upgrade.** Compatible updates work while sessions are active or changes are pending. The updater keeps the UID, database, boot-clock anchor and current hosts rules in place, atomically exchanges the binaries and checks the restarted daemon before committing. If startup fails, it attempts to restore the previous binaries without restoring old session data. Active locks still prevent normal uninstall. See [maintenance and clock limits](SYSTEM.md#updates). Use `make uninstall` to archive an inactive installation. A fresh install starts empty.
 
 
 ## Permanent sessions

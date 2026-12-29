@@ -136,6 +136,22 @@ func (h *Engine) DNSCacheStatus() (state, detail string, last time.Time) {
 	}
 }
 
+// CheckPlan verifies that a candidate policy can be rendered onto the current
+// file. Unlike Sync(false), it permits the live file to contain another
+// compatible release's rules. It never rewrites or flushes anything.
+func (h *Engine) CheckPlan(domains []string) error {
+	names, err := Names(domains)
+	if err != nil {
+		return err
+	}
+	_, data, err := Read(h.Path)
+	if err != nil {
+		return err
+	}
+	_, err = render(data, names)
+	return err
+}
+
 func (h *Engine) Sync(domains []string, apply bool) ([]string, error) {
 	names, e := Names(domains)
 	if e != nil {

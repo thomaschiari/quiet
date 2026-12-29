@@ -33,6 +33,8 @@ func exchange(in io.Reader, out io.Writer, s *preview.Store) {
 	if e == nil && len(data) <= 65536 && dec.Decode(&r) == nil && dec.Decode(new(any)) == io.EOF && r.Op != "" {
 		reply = s.Run(r)
 	}
+	reply.DaemonPID = os.Getpid()
+	reply.DaemonBuildID = preview.BuildID
 	json.NewEncoder(out).Encode(reply)
 }
 func main() {
@@ -45,14 +47,6 @@ func main() {
 		}
 		syscall.Umask(0077)
 		dir = preview.SystemDir + "/state"
-		raw, err := os.ReadFile(dir + "/uid")
-		if err != nil {
-			log.Fatal(err)
-		}
-		uid, e = strconv.Atoi(strings.TrimSpace(string(raw)))
-		if e != nil || uid < 1 {
-			log.Fatal("invalid authorized UID")
-		}
 	} else {
 		if uid == 0 || len(os.Args) != 1 {
 			log.Fatal("preview requires an ordinary user and no arguments")
@@ -67,6 +61,19 @@ func main() {
 	info, e := os.Lstat(dir)
 	if e != nil || !info.IsDir() || info.Mode().Perm() != 0700 || int(info.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() {
 		log.Fatal("unsafe state directory")
+	}
+	endStartupLog := func() {}
+	if system {
+		endStartupLog = beginUpdateStartupLog(dir)
+		log.Printf("system daemon startup pid=%d build=%s", os.Getpid(), preview.BuildID)
+		raw, err := os.ReadFile(dir + "/uid")
+		if err != nil {
+			log.Fatal(err)
+		}
+		uid, e = strconv.Atoi(strings.TrimSpace(string(raw)))
+		if e != nil || uid < 1 {
+			log.Fatal("invalid authorized UID")
+		}
 	}
 	lock, e := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0600)
 	if e != nil || syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
@@ -89,7 +96,9 @@ func main() {
 		}
 		sock = preview.SystemSocket
 		s.Attach(hosts.NewSystemEngine())
-		if r := s.Run(policy.Request{Op: "tick"}); r.Code != 0 {
+		r := s.Run(policy.Request{Op: "tick"})
+		log.Printf("initial reconciliation: engine=%s code=%d verified=%d DNS=%s", r.Engine, r.Code, len(r.Verified), r.DNSCacheStatus)
+		if r.Code != 0 {
 			log.Print(r.Error)
 		}
 	}
@@ -108,6 +117,8 @@ func main() {
 		if e = os.Chown(sock, uid, -1); e != nil {
 			log.Fatal(e)
 		}
+		log.Print("system socket ready")
+		endStartupLog()
 	} else {
 		log.Print("preview only — network enforcement unavailable")
 	}

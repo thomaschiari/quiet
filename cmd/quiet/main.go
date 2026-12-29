@@ -39,15 +39,22 @@ func call(r policy.Request, system bool) preview.Reply {
 	}
 	c, e := net.DialTimeout("unix", filepath.Join(dir, "quiet.sock"), 2*time.Second)
 	if e != nil {
+		fail.Error += ": " + e.Error()
 		return fail
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(6 * time.Second))
-	if json.NewEncoder(c).Encode(r) != nil || c.(*net.UnixConn).CloseWrite() != nil {
+	if e = json.NewEncoder(c).Encode(r); e != nil {
+		fail.Error += ": " + e.Error()
+		return fail
+	}
+	if e = c.(*net.UnixConn).CloseWrite(); e != nil {
+		fail.Error += ": " + e.Error()
 		return fail
 	}
 	var out preview.Reply
-	if json.NewDecoder(c).Decode(&out) != nil {
+	if e = json.NewDecoder(c).Decode(&out); e != nil {
+		fail.Error += ": " + e.Error()
 		return fail
 	}
 	return out
@@ -64,10 +71,33 @@ func main() {
 		root.PersistentFlags().BoolVar(&system, "system", false, "use the installed system daemon")
 	}
 	root.PersistentFlags().BoolVar(&machine, "json", false, "JSON output")
-	root.AddCommand(&cobra.Command{Use: "version", Short: "Print the CLI version", Args: cobra.NoArgs, Run: func(*cobra.Command, []string) { fmt.Println(name, "0.3.0-alpha") }})
+	root.AddCommand(&cobra.Command{Use: "version", Short: "Print the CLI version", Args: cobra.NoArgs, Run: func(*cobra.Command, []string) {
+		if preview.BuildID == "" {
+			fmt.Println(name, "0.3.0-alpha")
+		} else {
+			fmt.Println(name, "0.3.0-alpha build", preview.BuildID)
+		}
+	}})
 	schedule := &cobra.Command{Use: "schedule", Short: "List, add, replace or remove recurring windows"}
 	root.AddCommand(schedule)
 	code := 0
+	// Used only by the privileged updater, executed as the installing user.
+	// Query status instead of doctor: resolver probes are not daemon health.
+	root.AddCommand(&cobra.Command{
+		Use: "maintenance-health", Hidden: true, Args: cobra.NoArgs,
+		Run: func(_ *cobra.Command, _ []string) {
+			if !system || preview.BuildID == "" {
+				fmt.Fprintln(os.Stderr, "Maintenance health requires a system release built with make build.")
+				code = 2
+				return
+			}
+			out := call(policy.Request{Op: "status"}, true)
+			if err := checkDaemon(out, preview.BuildID); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				code = 7
+			}
+		},
+	})
 	for _, op := range strings.Fields("create enable disable delete add remove start extend list status show doctor domains request-change cancel-change pending schedule-create schedule-add schedule-list schedule-set schedule-remove") {
 		var r policy.Request
 		r.Op = op

@@ -84,3 +84,27 @@ func TestCommonSubdomains(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckPlanAllowsOlderCompatibleRulesWithoutWriting(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hosts")
+	old := []byte("127.0.0.1 localhost\n0.0.0.0 example.org # quiet-managed-v1\n:: example.org # quiet-managed-v1\n")
+	if err := os.WriteFile(path, old, 0644); err != nil {
+		t.Fatal(err)
+	}
+	h := Engine{Path: path, flushDNS: func() error {
+		t.Fatal("preflight flushed DNS")
+		return nil
+	}}
+	if err := h.CheckPlan([]string{"example.org"}); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(path); err != nil || !bytes.Equal(b, old) {
+		t.Fatal("preflight changed hosts", err)
+	}
+	if err := os.WriteFile(path, append(bytes.Clone(old), []byte("192.0.2.1 www.example.org\n")...), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.CheckPlan([]string{"example.org"}); err == nil {
+		t.Fatal("conflicting candidate rule accepted")
+	}
+}

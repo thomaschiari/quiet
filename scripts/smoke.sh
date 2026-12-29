@@ -21,6 +21,9 @@ start() {
   exit 1
 }
 start
+build=$(bin/quiet version | awk '{print $NF}')
+printf '%s\n' "$build" | grep -Eq '^[0-9a-f]{32}$'
+bin/quiet status --json | grep -q "\"DaemonBuildID\":\"$build\""
 bin/quiet schedule create afternoon example.org --days daily --from 2pm --to 4pm --timezone America/Sao_Paulo
 bin/quiet schedule add afternoon --days weekdays --from 10am --to 1pm
 bin/quiet schedule list afternoon | grep -q 'Weekdays'
